@@ -113,3 +113,33 @@ describe('estado do editor', () => {
     expect(s.canUndo).toBe(false);
   });
 });
+
+import { copyTypeForObject, deriveTypeForObject, processOrigin, removeProcess, removeType, renameType, setProcess, setTypeProperty, typeUsage } from '../src/app/modelOps';
+
+describe('tipos do modelo', () => {
+  it('derivar, substituir um processo e voltar ao herdado', () => {
+    const m = JSON.parse(JSON.stringify(MMC_MODEL));
+    expect(deriveTypeForObject(m, 'Posto', 'Posto')).toBeNull(); // nome livre (é objeto, não tipo)
+    expect(m.objects[1].type).toBe('Posto');
+    expect(processOrigin(m, 'Posto', 'OnEntered')).toBe('inherited');
+    setProcess(m, 'Posto', 'OnEntered', [{ step: 'seize' }, { step: 'delay', time: 0.2 }, { step: 'release' }, { step: 'transfer' }]);
+    expect(processOrigin(m, 'Posto', 'OnEntered')).toBe('overridden');
+    const r = runExperiment(m, { length: 10000, replications: 2, seed: 1 });
+    expect(r.summary['Posto.Utilizacao'].mean).toBeCloseTo(0.2, 1);
+    removeProcess(m, 'Posto', 'OnEntered');
+    expect(processOrigin(m, 'Posto', 'OnEntered')).toBe('inherited');
+  });
+
+  it('copiar cria um tipo independente; renomear e apagar respeitam o uso', () => {
+    const m = JSON.parse(JSON.stringify(MMC_MODEL));
+    expect(copyTypeForObject(m, 'Posto', 'Server')).toMatch(/Já existe/);
+    expect(copyTypeForObject(m, 'Posto', 'Balcao')).toBeNull();
+    expect(processOrigin(m, 'Balcao', 'OnEntered')).toBe('own');
+    expect(setTypeProperty(m, 'Balcao', 'Custo', { default: 10 })).toBeNull();
+    expect(renameType(m, 'Balcao', 'Guiche')).toBeNull();
+    expect(m.objects[1].type).toBe('Guiche');
+    expect(typeUsage(m, 'Guiche').objects).toEqual(['Posto']);
+    expect(removeType(m, 'Guiche')).toMatch(/ainda está a ser usado/);
+    expect(validateModel(m, BASE_LIBRARY)).toEqual([]);
+  });
+});

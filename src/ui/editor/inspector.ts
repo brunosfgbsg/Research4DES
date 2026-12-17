@@ -3,8 +3,11 @@
  */
 import type { EditorStore } from '../../app/editorStore';
 import {
+  copyTypeForObject,
+  deriveTypeForObject,
   formatScalar,
   getType,
+  isModelType,
   parseScalar,
   removeLink,
   removeObject,
@@ -13,6 +16,7 @@ import {
 } from '../../app/modelOps';
 import type { Model, PropertyDef, ValueExpr } from '../../engine';
 import { esc } from '../util';
+import { openTypeEditor } from './typeEditor';
 
 export const DIST_LABELS: Record<string, string> = {
   uniform: 'Uniforme',
@@ -169,6 +173,15 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
       <h3>Objeto</h3>
       <label class="field"><span>Nome</span><input id="o-id" value="${esc(obj.id)}"></label>
       <p class="muted small">Tipo: <strong>${esc(typeInfo.lineage.join(' → '))}</strong></p>
+      <div class="type-actions">
+        ${isModelType(m, obj.type) ? `<button type="button" class="btn primary" id="o-edit-type">Editar processos do tipo ${esc(obj.type)}</button>` : ''}
+        <div class="type-new">
+          <input id="o-new-type" placeholder="Nome do novo tipo" value="${esc(suggestTypeName(obj.type))}">
+          <button type="button" class="btn" id="o-derive" title="O novo tipo herda tudo e continua a receber as alterações do tipo atual">Derivar</button>
+          <button type="button" class="btn" id="o-copy" title="Cópia independente, sem ligação ao tipo atual">Copiar</button>
+        </div>
+        ${isModelType(m, obj.type) ? '' : '<p class="muted small">Os tipos de base não se editam diretamente: derive um tipo novo para mudar os processos deste objeto.</p>'}
+      </div>
       <div class="props"></div>
       <details class="visual-box" ${obj.visual ? 'open' : ''}>
         <summary>Aspeto 3D</summary>
@@ -214,10 +227,35 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
       } else store.select({ kind: 'object', id: newId });
     });
     el.querySelector('#o-del')!.addEventListener('click', () => commit((mm) => removeObject(mm, id)));
+    el.querySelector('#o-edit-type')?.addEventListener('click', () => openTypeEditor(store, obj.type, onMessage));
+    const newTypeName = () => el.querySelector<HTMLInputElement>('#o-new-type')!.value.trim();
+    el.querySelector('#o-derive')!.addEventListener('click', () => {
+      const n = newTypeName();
+      const err = store.edit((mm) => deriveTypeForObject(mm, id, n));
+      if (err) onMessage(err, true);
+      else {
+        onMessage(`Criado o tipo ${n}, derivado de ${obj.type}.`);
+        openTypeEditor(store, n, onMessage);
+      }
+    });
+    el.querySelector('#o-copy')!.addEventListener('click', () => {
+      const n = newTypeName();
+      const err = store.edit((mm) => copyTypeForObject(mm, id, n));
+      if (err) onMessage(err, true);
+      else {
+        onMessage(`Criado o tipo ${n}, cópia de ${obj.type}.`);
+        openTypeEditor(store, n, onMessage);
+      }
+    });
 
     const box = el.querySelector<HTMLDivElement>('.props')!;
     if (props.length === 0) box.innerHTML = '<p class="muted small">Este tipo não tem propriedades.</p>';
     for (const [name, def] of props) box.append(propertyEditor(id, name, def, obj.properties?.[name]));
+  }
+
+  function suggestTypeName(base: string): string {
+    const taken = new Set([...(store.model.objectTypes ?? []).map((t) => t.name), 'Source', 'Server', 'Sink']);
+    for (let i = 1; ; i++) if (!taken.has(`Meu${base}${i}`)) return `Meu${base}${i}`;
   }
 
   function propertyEditor(id: string, name: string, def: PropertyDef, value: ValueExpr | undefined): HTMLElement {

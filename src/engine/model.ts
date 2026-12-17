@@ -23,8 +23,16 @@ export type ValueExpr =
   | { param: string }
   | { prop: string }
   | { state: string }
+  | { entityState: string }
+  | { var: SystemVar }
   | { op: '+' | '-' | '*' | '/' | 'min' | 'max'; args: ValueExpr[] }
   | DistExpr;
+
+/** Variáveis do sistema que os processos podem ler. */
+export type SystemVar = 'now' | 'entityAge' | 'queueLength' | 'busy' | 'capacity';
+export const SYSTEM_VARS: SystemVar[] = ['now', 'entityAge', 'queueLength', 'busy', 'capacity'];
+
+export type CompareOp = '<' | '<=' | '>' | '>=' | '==' | '!=';
 
 /** Distribuição cujos argumentos podem ser expressões (por exemplo, um parâmetro). */
 export type DistExpr = { dist: DistSpec['dist']; [arg: string]: ValueExpr | ValueExpr[] | string };
@@ -38,7 +46,19 @@ export type Step =
   | { step: 'destroy' }
   | { step: 'create'; steps: Step[] }
   | { step: 'repeat'; count?: ValueExpr; steps: Step[] }
-  | { step: 'assign'; state: string; value: ValueExpr };
+  | { step: 'assign'; state?: string; entityState?: string; value: ValueExpr }
+  | {
+      step: 'decide';
+      /** Probabilidade de seguir por "then" (0 a 1). Usada se não houver condição. */
+      probability?: ValueExpr;
+      condition?: { left: ValueExpr; op: CompareOp; right: ValueExpr };
+      then: Step[];
+      else?: Step[];
+    }
+  | { step: 'execute'; process: string }
+  | { step: 'tally'; name: string; value: ValueExpr };
+
+export const STEP_KINDS = ['delay', 'seize', 'release', 'transfer', 'destroy', 'create', 'repeat', 'assign', 'decide', 'execute', 'tally'] as const;
 
 export interface PropertyDef {
   default: ValueExpr;
@@ -185,6 +205,17 @@ export function validateModel(model: Model, library: ObjectTypeDef[]): string[] 
       errors.push(`${obj.id}: ${(e as Error).message}`);
     }
   }
+  // Processos dos tipos usados
+  const checked = new Set<string>();
+  for (const obj of model.objects) {
+    if (checked.has(obj.type) || !types.has(obj.type)) continue;
+    checked.add(obj.type);
+    try {
+      errors.push(...validateType(resolveType(obj.type, types)));
+    } catch {
+      /* já reportado */
+    }
+  }
   for (const l of model.links) {
     if (!ids.has(l.from)) errors.push(`Ligação a partir de objeto inexistente: ${l.from}`);
     if (!ids.has(l.to)) errors.push(`Ligação para objeto inexistente: ${l.to}`);
@@ -211,4 +242,52 @@ function collectParams(x: unknown, out: Set<string>): void {
     if (typeof o.param === 'string' && Object.keys(o).length === 1) out.add(o.param);
     else Object.values(o).forEach((v) => collectParams(v, out));
   }
+}
+
+/** Verifica os processos de um tipo: passos, propriedades, estados e processos chamados. */
+export function validateType(t: ResolvedType): string[] {
+  const errors: string[] = [];
+  const where = (proc: string) => `Tipo ${t.name}, processo ${proc}`;
+  const checkExpr = (x: unknown, proc: string): void => {
+    if (Array.isArray(x)) return x.forEach((v) => checkExpr(v, proc));
+    if (!x || typeof x !== 'object') return;
+    const o = x as Record<string, unknown>;
+    if (typeof o.prop === 'string' && !(o.prop in t.properties)) errors.push(`${where(proc)}: propriedade desconhecida ${o.prop}`);
+    if (typeof o.state === 'string' && !(o.state in t.states)) errors.push(`${where(proc)}: estado desconhecido ${o.state}`);
+    if (typeof o.var === 'string' && !(SYSTEM_VARS as string[]).includes(o.var)) errors.push(`${where(proc)}: variável desconhecida ${o.var}`);
+    Object.values(o).forEach((v) => checkExpr(v, proc));
+  };
+  const walk = (steps: Step[], proc: string, depth: number): void => {
+    if (!Array.isArray(steps)) return void errors.push(`${where(proc)}: lista de passos inválida`);
+    for (const st of steps) {
+      if (!st || !(STEP_KINDS as readonly string[]).includes((st as { step: string }).step)) {
+        errors.push(`${where(proc)}: passo desconhecido ${JSON.stringify((st as { step?: string })?.step)}`);
+        continue;
+      }
+      switch (st.step) {
+        case 'create':
+        case 'repeat':
+          checkExpr(st, proc);
+          walk(st.steps, proc, depth + 1);
+          break;
+        case 'decide':
+          checkExpr([st.probability, st.condition], proc);
+          walk(st.then, proc, depth + 1);
+          if (st.else) walk(st.else, proc, depth + 1);
+          break;
+        case 'execute':
+          if (!(st.process in t.processes)) errors.push(`${where(proc)}: chama o processo inexistente ${st.process}`);
+          break;
+        case 'assign':
+          if (!st.state && !st.entityState) errors.push(`${where(proc)}: assign sem destino`);
+          if (st.state && !(st.state in t.states)) errors.push(`${where(proc)}: estado desconhecido ${st.state}`);
+          checkExpr(st.value, proc);
+          break;
+        default:
+          checkExpr(st, proc);
+      }
+    }
+  };
+  for (const [name, steps] of Object.entries(t.processes)) walk(steps, name, 0);
+  return errors;
 }

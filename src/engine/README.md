@@ -40,7 +40,10 @@ Valores (`ValueExpr`): número, `null` (sem limite), `{ "param": nome }`, `{ "pr
 cujos argumentos também podem ser expressões.
 
 Passos dos processos: `delay`, `seize`, `release`, `transfer`, `create`, `repeat`,
-`assign`, `destroy`. Processos com significado para o motor: `OnRunStart` (uma vez por
+`assign` (estado do objeto ou atributo da entidade), `decide` (probabilidade ou condição),
+`execute` (outro processo do tipo), `tally` (estatística própria) e `destroy`.
+Expressões também aceitam `{ "entityState": nome }` e `{ "var": "now" | "entityAge" |
+"queueLength" | "busy" | "capacity" }`. Processos com significado para o motor: `OnRunStart` (uma vez por
 réplica) e `OnEntered` (por cada entidade que chega ao objeto).
 
 Herança: um tipo com `extends` herda propriedades, estados e processos do pai e

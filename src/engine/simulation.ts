@@ -16,6 +16,8 @@ import { Tally, TimeWeighted } from './statistics';
 export interface Entity {
   id: number;
   createdAt: number;
+  /** Atributos da entidade (assign com entityState). */
+  states: Record<string, number>;
 }
 
 /** Acontecimentos que a animação (2D ou 3D) pode seguir. */
@@ -82,6 +84,7 @@ interface ObjRuntime {
     inService: TimeWeighted;
     waitingTime: Tally;
     timeInSystem: Tally;
+    custom: Map<string, Tally>;
     entered: number;
     exited: number;
     created: number;
@@ -102,6 +105,8 @@ export class Simulation {
   private systemTime = new Tally();
   private trace?: (e: TraceEvent) => void;
   private stepBudget = 0;
+  /** Entidade do token em execução (contexto das expressões). */
+  private currentEntity: Entity | null = null;
 
   constructor(model: Model, opts: Omit<ReplicationOptions, 'length' | 'warmup'> = {}) {
     const library = opts.library ?? BASE_LIBRARY;
@@ -144,6 +149,7 @@ export class Simulation {
           inService: new TimeWeighted(),
           waitingTime: new Tally(),
           timeInSystem: new Tally(),
+          custom: new Map(),
           entered: 0,
           exited: 0,
           created: 0,
@@ -216,6 +222,7 @@ export class Simulation {
       o.st.inService.reset(t);
       o.st.waitingTime.reset();
       o.st.timeInSystem.reset();
+      o.st.custom.forEach((t) => t.reset());
       o.st.entered = o.st.exited = o.st.created = o.st.destroyed = 0;
     }
   }
@@ -239,6 +246,7 @@ export class Simulation {
         r[`${id}.TempoEspera`] = o.st.waitingTime.mean;
         r[`${id}.Processadas`] = o.st.exited;
       }
+      for (const [name, t] of o.st.custom) r[`${id}.${name}`] = t.mean;
       if (o.st.destroyed > 0 || o.st.timeInSystem.count > 0) {
         r[`${id}.Destruidas`] = o.st.destroyed;
         r[`${id}.TempoEmSistema`] = o.st.timeInSystem.mean;
@@ -248,7 +256,7 @@ export class Simulation {
   }
 
   /** Avalia uma expressão no contexto de um objeto. */
-  eval(expr: ValueExpr, obj: ObjRuntime): number {
+  eval(expr: ValueExpr, obj: ObjRuntime, entity: Entity | null = this.currentEntity): number {
     if (expr === null || expr === undefined) return Infinity;
     if (typeof expr === 'number') return expr;
     const e = expr as Record<string, unknown>;
@@ -256,7 +264,7 @@ export class Simulation {
       const spec: Record<string, unknown> = { dist: e.dist };
       for (const [k, v] of Object.entries(e)) {
         if (k === 'dist') continue;
-        spec[k] = Array.isArray(v) ? v.map((x) => this.eval(x as ValueExpr, obj)) : this.eval(v as ValueExpr, obj);
+        spec[k] = Array.isArray(v) ? v.map((x) => this.eval(x as ValueExpr, obj, entity)) : this.eval(v as ValueExpr, obj, entity);
       }
       return sample(spec as unknown as DistSpec, obj.rng);
     }
@@ -267,15 +275,33 @@ export class Simulation {
     }
     if (typeof e.prop === 'string') {
       if (!(e.prop in obj.props)) throw new Error(`${obj.id}: propriedade desconhecida ${e.prop}`);
-      return this.eval(obj.props[e.prop], obj);
+      return this.eval(obj.props[e.prop], obj, entity);
     }
     if (typeof e.state === 'string') {
       const v = obj.states[e.state];
       if (v === undefined) throw new Error(`${obj.id}: estado desconhecido ${e.state}`);
       return v;
     }
+    if (typeof e.entityState === 'string') {
+      return entity?.states[e.entityState] ?? 0;
+    }
+    if (typeof e.var === 'string') {
+      switch (e.var) {
+        case 'now':
+          return this.now;
+        case 'entityAge':
+          return entity ? this.now - entity.createdAt : 0;
+        case 'queueLength':
+          return obj.queue.length;
+        case 'busy':
+          return obj.busy;
+        case 'capacity':
+          return obj.capacity;
+      }
+      throw new Error(`${obj.id}: variável desconhecida ${String(e.var)}`);
+    }
     if (typeof e.op === 'string' && Array.isArray(e.args)) {
-      const a = (e.args as ValueExpr[]).map((x) => this.eval(x, obj));
+      const a = (e.args as ValueExpr[]).map((x) => this.eval(x, obj, entity));
       switch (e.op) {
         case '+':
           return a.reduce((s, v) => s + v, 0);
@@ -320,6 +346,7 @@ export class Simulation {
       }
       const step = frame.steps[frame.i++];
       const obj = token.obj;
+      this.currentEntity = token.entity;
       switch (step.step) {
         case 'delay': {
           const t = this.eval(step.time, obj);
@@ -394,11 +421,12 @@ export class Simulation {
           return;
         }
         case 'create': {
-          const entity: Entity = { id: this.nextEntityId++, createdAt: this.now };
+          const entity: Entity = { id: this.nextEntityId++, createdAt: this.now, states: {} };
           obj.st.created++;
           this.wip.add(1, this.now);
           this.emit('create', obj, entity);
           this.execute({ entity, obj, frames: [{ steps: step.steps, i: 0 }] });
+          this.currentEntity = token.entity;
           break;
         }
         case 'repeat': {
@@ -406,9 +434,47 @@ export class Simulation {
           if (n >= 1) token.frames.push({ steps: step.steps, i: 0, remaining: Math.floor(n) });
           break;
         }
-        case 'assign':
-          obj.states[step.state] = this.eval(step.value, obj);
+        case 'assign': {
+          const v = this.eval(step.value, obj);
+          if (step.entityState) {
+            if (token.entity) token.entity.states[step.entityState] = v;
+          } else if (step.state) obj.states[step.state] = v;
           break;
+        }
+        case 'decide': {
+          let yes: boolean;
+          if (step.condition) {
+            const a = this.eval(step.condition.left, obj);
+            const b = this.eval(step.condition.right, obj);
+            switch (step.condition.op) {
+              case '<': yes = a < b; break;
+              case '<=': yes = a <= b; break;
+              case '>': yes = a > b; break;
+              case '>=': yes = a >= b; break;
+              case '==': yes = a === b; break;
+              case '!=': yes = a !== b; break;
+              default: throw new Error(`${obj.id}: comparação desconhecida ${String(step.condition.op)}`);
+            }
+          } else {
+            const p = step.probability === undefined ? 0.5 : this.eval(step.probability, obj);
+            yes = obj.rng.next() < p;
+          }
+          const branch = yes ? step.then : step.else;
+          if (branch && branch.length) token.frames.push({ steps: branch, i: 0 });
+          break;
+        }
+        case 'execute': {
+          const proc = obj.type.processes[step.process];
+          if (!proc) throw new Error(`${obj.id}: processo inexistente ${step.process}`);
+          token.frames.push({ steps: proc, i: 0 });
+          break;
+        }
+        case 'tally': {
+          let t = obj.st.custom.get(step.name);
+          if (!t) obj.st.custom.set(step.name, (t = new Tally()));
+          t.record(this.eval(step.value, obj));
+          break;
+        }
         default:
           throw new Error(`${obj.id}: passo desconhecido ${JSON.stringify(step)}`);
       }

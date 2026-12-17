@@ -226,3 +226,60 @@ input.is-param { color: var(--accent); font-weight: 600; }
 .visual-box { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 8px; }
 .visual-box summary { font-size: 13.5px; font-weight: 500; color: var(--text); margin-bottom: 8px; }
 .param-grid.two { grid-template-columns: 1fr 1fr; margin-bottom: 6px; }
+
+/* ---------- editor de tipos ---------- */
+.type-actions { display: grid; gap: 8px; margin: 6px 0 10px; }
+.type-new { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; }
+.type-new input { font: inherit; font-size: 13.5px; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); min-width: 0; }
+.type-new .btn, .type-actions .btn { padding: 5px 10px; font-size: 13.5px; }
+.btn.danger-outline { color: var(--error); border-color: var(--error); background: none; }
+
+.modal-overlay { position: fixed; inset: 0; background: rgb(0 0 0 / .35); display: grid; place-items: center; z-index: 50; }
+.modal { background: var(--surface); color: var(--text); border-radius: 12px; box-shadow: var(--shadow); width: min(1100px, 96vw); height: min(760px, 92vh); display: flex; flex-direction: column; overflow: hidden; }
+.te-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--border); }
+.te-name { font-weight: 600; display: flex; gap: 8px; align-items: center; margin-bottom: 2px; }
+.te-name input { font: inherit; font-size: 16px; font-weight: 600; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); }
+.te-head-actions { display: flex; gap: 8px; }
+.te-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 300px 1fr; }
+.te-side { border-right: 1px solid var(--border); padding: 12px 14px; overflow-y: auto; }
+.te-main { padding: 14px 20px 40px; overflow-y: auto; background: var(--bg); }
+.te-procs { list-style: none; margin: 0 0 8px; padding: 0; }
+.te-procs button { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; text-align: left; }
+.te-procs button.active { background: var(--bg); border-color: var(--accent); }
+.badge { font-size: 11px; padding: 1px 6px; border-radius: 10px; background: var(--bg); color: var(--muted); border: 1px solid var(--border); white-space: nowrap; }
+.badge.b-overridden { color: var(--accent); border-color: var(--accent); }
+.badge.b-own { color: var(--ok); border-color: var(--ok); }
+.te-add-proc, .te-add-row { display: flex; gap: 4px; margin-bottom: 14px; }
+.te-add-proc input, .te-add-row input, .te-add-row select { font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); min-width: 0; flex: 1; }
+.te-add-proc .btn, .te-add-row .btn { padding: 3px 10px; }
+.te-prop { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; padding: 5px 0; border-bottom: 1px solid var(--border); font-size: 13.5px; }
+.te-prop .muted { grid-column: 1; }
+.te-prop .link-btn, .te-prop .badge { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+.te-prop-name { font-weight: 500; }
+.te-proc-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.te-proc-head h2 { margin: 0 0 2px; font-size: 18px; }
+.te-proc-head .btn { margin-left: 6px; }
+.note { background: var(--surface); border-left: 3px solid var(--accent); padding: 8px 12px; border-radius: 4px; font-size: 13.5px; }
+.step-list { display: grid; gap: 8px; margin-top: 10px; }
+.step-card { background: var(--surface); border: 1px solid var(--border); border-left: 4px solid var(--c-server); border-radius: 8px; padding: 8px 10px; }
+.step-card.s-decide, .step-card.s-repeat { border-left-color: var(--c-custom); }
+.step-card.s-create, .step-card.s-transfer { border-left-color: var(--c-source); }
+.step-card.s-destroy { border-left-color: var(--c-sink); }
+.step-head { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.step-num { font-size: 11px; color: var(--muted); min-width: 16px; }
+.step-tools { margin-left: auto; display: flex; gap: 2px; }
+.step-body { display: grid; gap: 6px; margin-top: 8px; }
+.step-field { display: grid; grid-template-columns: 170px 1fr; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.expr, .inline2 { display: flex; gap: 6px; flex-wrap: wrap; }
+.expr select, .expr input, .inline2 select, .inline2 input, .step-field > select, .step-field > input, .add-step {
+  font: inherit; font-size: 13px; padding: 4px 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text);
+}
+.expr input { width: 120px; }
+.expr input.dist-field { width: 80px; }
+.expr input.json-input { width: 320px; font-family: ui-monospace, monospace; font-size: 12px; }
+.nested { margin-top: 6px; padding: 6px 0 4px 12px; border-left: 2px dashed var(--border); }
+.nested-label { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .03em; }
+.add-step { justify-self: start; color: var(--accent); }
+.empty-steps { margin: 2px 0; }
+.step-card.unreachable { opacity: .75; }
+.warn { color: #b26a00; margin: 6px 0 0; }

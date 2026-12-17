@@ -3,6 +3,18 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.0.5 · 2026-12-17
+
+Editor de processos por bloco.
+
+- Cada objeto pode passar a usar um tipo próprio: "Derivar" cria um tipo filho que herda tudo e continua a receber as alterações do pai; "Copiar" cria um tipo independente. Os tipos novos aparecem na paleta.
+- Editor do tipo (janela própria): lista de processos com a origem de cada um (próprio, herdado ou substituído), "Substituir neste tipo" e "Voltar ao processo herdado", novos processos, renomear e apagar o tipo.
+- Passos editáveis em cartões, com subir, descer e apagar, e listas aninhadas (criar, repetir, decidir "se sim / se não"). Aviso quando um passo nunca corre por vir depois de transfer ou destroy.
+- Valores dos passos: número ou parâmetro, propriedade, estado do objeto, atributo da entidade, variável do sistema, distribuição, ou expressão em JSON.
+- Propriedades e estados próprios do tipo, com indicação dos herdados.
+- Motor: novos passos decide (por probabilidade ou condição), execute (correr outro processo do tipo) e tally (estatística própria nos resultados); atributos das entidades; variáveis do sistema (tempo atual, idade da entidade, fila, capacidade ocupada e total).
+- Validação dos processos: propriedades, estados, processos e passos desconhecidos são apontados antes de correr.
+
 ## v0.0.4 · 2026-12-17
 
 Vista 3D.

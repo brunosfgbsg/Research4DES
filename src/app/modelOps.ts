@@ -4,12 +4,16 @@
  */
 import {
   BASE_LIBRARY,
+  copyType,
   MODEL_FORMAT,
   MODEL_FORMAT_VERSION,
   resolveType,
   typeMap,
   type Model,
+  type ObjectTypeDef,
   type ParameterDef,
+  type PropertyDef,
+  type Step,
   type ResolvedType,
   type ValueExpr,
 } from '../engine';
@@ -190,4 +194,120 @@ export function formatScalar(v: unknown): string {
 export function uniqueParamName(model: Model, base = 'Parametro'): string {
   const taken = new Set(Object.keys(model.parameters ?? {}));
   for (let i = 1; ; i++) if (!taken.has(`${base}${i}`)) return `${base}${i}`;
+}
+
+// ---------- tipos de objeto ----------
+
+export function isModelType(model: Model, name: string): boolean {
+  return !!model.objectTypes?.some((t) => t.name === name);
+}
+
+export function typeDef(model: Model, name: string): ObjectTypeDef | undefined {
+  return model.objectTypes?.find((t) => t.name === name);
+}
+
+function checkNewTypeName(model: Model, name: string): string | null {
+  if (!isValidId(name)) return 'O nome do tipo só pode ter letras, números e _, e não pode começar por número.';
+  if (availableTypes(model).includes(name)) return `Já existe o tipo ${name}.`;
+  return null;
+}
+
+/** Cria um tipo derivado do tipo do objeto e passa o objeto a usá-lo. */
+export function deriveTypeForObject(model: Model, objectId: string, name: string): string | null {
+  const err = checkNewTypeName(model, name);
+  if (err) return err;
+  const obj = model.objects.find((o) => o.id === objectId);
+  if (!obj) return 'Objeto inexistente.';
+  model.objectTypes = [...(model.objectTypes ?? []), { name, extends: obj.type }];
+  obj.type = name;
+  return null;
+}
+
+/** Cria uma cópia independente do tipo do objeto e passa o objeto a usá-la. */
+export function copyTypeForObject(model: Model, objectId: string, name: string): string | null {
+  const err = checkNewTypeName(model, name);
+  if (err) return err;
+  const obj = model.objects.find((o) => o.id === objectId);
+  if (!obj) return 'Objeto inexistente.';
+  const c = copyType(obj.type, name, typeMap(model, BASE_LIBRARY));
+  model.objectTypes = [...(model.objectTypes ?? []), c];
+  obj.type = name;
+  return null;
+}
+
+export function renameType(model: Model, name: string, newName: string): string | null {
+  if (name === newName) return null;
+  const def = typeDef(model, name);
+  if (!def) return 'Só é possível renomear tipos do modelo.';
+  const err = checkNewTypeName(model, newName);
+  if (err) return err;
+  def.name = newName;
+  for (const t of model.objectTypes ?? []) if (t.extends === name) t.extends = newName;
+  for (const o of model.objects) if (o.type === name) o.type = newName;
+  return null;
+}
+
+export function typeUsage(model: Model, name: string): { objects: string[]; children: string[] } {
+  return {
+    objects: model.objects.filter((o) => o.type === name).map((o) => o.id),
+    children: (model.objectTypes ?? []).filter((t) => t.extends === name).map((t) => t.name),
+  };
+}
+
+export function removeType(model: Model, name: string): string | null {
+  const u = typeUsage(model, name);
+  if (u.objects.length || u.children.length) return `O tipo ${name} ainda está a ser usado (${[...u.objects, ...u.children].join(', ')}).`;
+  model.objectTypes = (model.objectTypes ?? []).filter((t) => t.name !== name);
+  if (!model.objectTypes.length) delete model.objectTypes;
+  return null;
+}
+
+/** Origem de cada processo do tipo: próprio, herdado ou substituído. */
+export function processOrigin(model: Model, typeName: string, proc: string): 'own' | 'inherited' | 'overridden' {
+  const def = typeDef(model, typeName);
+  const own = !!def?.processes && proc in def.processes;
+  if (!def?.extends) return own ? 'own' : 'inherited';
+  const parent = getType(model, def.extends);
+  if (proc in parent.processes) return own ? 'overridden' : 'inherited';
+  return 'own';
+}
+
+export function setProcess(model: Model, typeName: string, proc: string, steps: Step[]): string | null {
+  const def = typeDef(model, typeName);
+  if (!def) return 'Só é possível editar tipos do modelo (derive ou copie primeiro).';
+  def.processes = { ...(def.processes ?? {}), [proc]: steps };
+  return null;
+}
+
+/** Volta a usar o processo do pai (apaga a substituição) ou apaga um processo próprio. */
+export function removeProcess(model: Model, typeName: string, proc: string): string | null {
+  const def = typeDef(model, typeName);
+  if (!def?.processes || !(proc in def.processes)) return null;
+  delete def.processes[proc];
+  if (!Object.keys(def.processes).length) delete def.processes;
+  return null;
+}
+
+export function setTypeProperty(model: Model, typeName: string, prop: string, pd: PropertyDef | undefined): string | null {
+  const def = typeDef(model, typeName);
+  if (!def) return 'Só é possível editar tipos do modelo.';
+  if (pd && !isValidId(prop)) return 'Nome de propriedade inválido.';
+  const props = { ...(def.properties ?? {}) };
+  if (pd) props[prop] = pd;
+  else delete props[prop];
+  def.properties = Object.keys(props).length ? props : undefined;
+  if (!def.properties) delete def.properties;
+  return null;
+}
+
+export function setTypeState(model: Model, typeName: string, state: string, initial: number | undefined): string | null {
+  const def = typeDef(model, typeName);
+  if (!def) return 'Só é possível editar tipos do modelo.';
+  if (initial !== undefined && !isValidId(state)) return 'Nome de estado inválido.';
+  const st = { ...(def.states ?? {}) };
+  if (initial !== undefined) st[state] = initial;
+  else delete st[state];
+  def.states = Object.keys(st).length ? st : undefined;
+  if (!def.states) delete def.states;
+  return null;
 }
