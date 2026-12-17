@@ -1,0 +1,109 @@
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --text: #1c2330;
+  --muted: #5d6676;
+  --border: #dde1e7;
+  --accent: #305f9e;
+  --accent-text: #ffffff;
+  --ok: #1f7a4d;
+  --error: #b3261e;
+  --shadow: 0 8px 30px rgb(0 0 0 / 0.12);
+  color-scheme: light;
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #14181f;
+    --surface: #1c222b;
+    --text: #e6e9ee;
+    --muted: #9aa3b2;
+    --border: #2e3642;
+    --accent: #6c9be0;
+    --accent-text: #0d1117;
+    --ok: #5cc28d;
+    --error: #f2847b;
+    color-scheme: dark;
+  }
+}
+:root[data-theme='dark'] {
+  --bg: #14181f;
+  --surface: #1c222b;
+  --text: #e6e9ee;
+  --muted: #9aa3b2;
+  --border: #2e3642;
+  --accent: #6c9be0;
+  --accent-text: #0d1117;
+  --ok: #5cc28d;
+  --error: #f2847b;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); }
+[hidden] { display: none !important; }
+a { color: var(--accent); }
+
+.topbar {
+  display: flex; align-items: center; justify-content: space-between;
+  height: 52px; padding: 0 16px;
+  background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.brand { display: flex; align-items: center; gap: 10px; }
+.logo { width: 22px; height: 22px; border-radius: 5px; background: var(--accent); }
+.version { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+.icon-btn {
+  display: inline-grid; place-items: center; width: 34px; height: 34px;
+  border: 1px solid transparent; border-radius: 8px; background: none; color: var(--text); cursor: pointer;
+}
+.icon-btn:hover { background: var(--bg); border-color: var(--border); }
+
+.btn {
+  padding: 7px 14px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); font: inherit; cursor: pointer;
+}
+.btn:hover { border-color: var(--accent); }
+.btn:disabled { opacity: 0.6; cursor: progress; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.btn.ghost { background: none; border-color: transparent; }
+
+.update-banner {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--accent);
+}
+
+.workspace { padding: 40px 24px; display: grid; place-items: start center; }
+.placeholder {
+  max-width: 640px; padding: 28px 32px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+}
+.placeholder h1 { margin-top: 0; font-size: 22px; }
+.roadmap li { margin: 4px 0; color: var(--muted); }
+.roadmap li.done { color: var(--text); }
+.roadmap li.done::after { content: ' ✓'; color: var(--ok); }
+
+.settings-overlay { position: fixed; inset: 0; background: rgb(0 0 0 / 0.3); display: flex; justify-content: flex-end; }
+.settings {
+  width: min(380px, 100%); height: 100%; overflow-y: auto;
+  background: var(--surface); border-left: 1px solid var(--border); box-shadow: var(--shadow);
+  padding: 8px 20px 24px;
+}
+.settings header { display: flex; align-items: center; justify-content: space-between; }
+.settings h2 { font-size: 18px; margin: 12px 0; }
+.settings section { border-top: 1px solid var(--border); padding: 12px 0; }
+.settings h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 4px 0 10px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 0; }
+.row.check { justify-content: flex-start; }
+select { font: inherit; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+.info { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0 0 8px; }
+.info dt { color: var(--muted); }
+.info dd { margin: 0; font-variant-numeric: tabular-nums; }
+.update-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.status { min-height: 1.5em; margin: 10px 0 0; color: var(--muted); }
+.status.ok { color: var(--ok); }
+.status.error { color: var(--error); }
+.muted { color: var(--muted); }
