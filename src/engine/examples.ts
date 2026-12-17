@@ -62,3 +62,43 @@ export function mmcTheory(meanInterarrival: number, meanService: number, c: numb
     inSystem: lambda * (wq + 1 / mu),
   };
 }
+
+/** Linha com dois postos em série e uma inspeção que devolve parte das peças ao posto 2. */
+export const LINE2_MODEL: Model = {
+  format: MODEL_FORMAT,
+  formatVersion: MODEL_FORMAT_VERSION,
+  name: 'Linha com dois postos',
+  description: 'Duas operações em série, com operadores variáveis em cada posto e 10% de retrabalho no posto 2.',
+  timeUnit: 'min',
+  parameters: {
+    TempoEntreChegadas: { default: 5, min: 3, max: 8, description: 'Média do tempo entre chegadas de peças.' },
+    Operadores1: { default: 1, min: 1, max: 4, integer: true, description: 'Operadores no posto 1.' },
+    Operadores2: { default: 2, min: 1, max: 4, integer: true, description: 'Operadores no posto 2.' },
+  },
+  objects: [
+    { id: 'Entrada', type: 'Source', properties: { InterarrivalTime: { dist: 'exponential', mean: { param: 'TempoEntreChegadas' } } }, position: { x: 0, y: 0 } },
+    {
+      id: 'Posto1',
+      type: 'Server',
+      properties: { Capacity: { param: 'Operadores1' }, ProcessingTime: { dist: 'triangular', min: 2, mode: 4, max: 6 } },
+      position: { x: 220, y: 0 },
+    },
+    {
+      id: 'Posto2',
+      type: 'Server',
+      properties: { Capacity: { param: 'Operadores2' }, ProcessingTime: { dist: 'lognormal', mean: 7, std: 2 } },
+      position: { x: 440, y: 0 },
+    },
+    { id: 'Inspecao', type: 'Server', properties: { Capacity: 1, ProcessingTime: { dist: 'uniform', min: 0.5, max: 1.5 } }, position: { x: 660, y: 0 } },
+    { id: 'Saida', type: 'Sink', position: { x: 880, y: 0 } },
+  ],
+  links: [
+    { from: 'Entrada', to: 'Posto1' },
+    { from: 'Posto1', to: 'Posto2' },
+    { from: 'Posto2', to: 'Inspecao' },
+    { from: 'Inspecao', to: 'Saida', weight: 9 },
+    { from: 'Inspecao', to: 'Posto2', weight: 1 },
+  ],
+};
+
+export const EXAMPLE_MODELS: Model[] = [MMC_MODEL, LINE2_MODEL];

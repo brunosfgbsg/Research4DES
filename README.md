@@ -10,7 +10,7 @@ automática de cenários.
 
 1. Base da web app, definições e atualizações ✓
 2. Motor de simulação, sem interface ✓
-3. Modelação em fluxo de processo
+3. Modelação em fluxo de processo ✓
 4. Vista 3D
 
 ## Desenvolvimento

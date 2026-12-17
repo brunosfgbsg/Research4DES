@@ -3,6 +3,18 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.0.3 · 2026-12-17
+
+Modelação em fluxo de processo.
+
+- Editor visual: paleta de objetos (Source, Server, Sink e tipos do modelo), tela com blocos arrastáveis e grelha, ligações puxadas do círculo de saída de um bloco para outro, zoom com a roda do rato e deslocamento arrastando o fundo.
+- Painel de propriedades: nome do objeto, tipo e herança, propriedades com valor fixo ou distribuição (9 distribuições), e qualquer valor pode ser ligado a um parâmetro escrevendo o seu nome. Botão "repor" volta ao valor por omissão do tipo.
+- Ligações com pesos (percentagem mostrada na tela quando há várias saídas).
+- Separador Parâmetros: criar, renomear (atualiza as referências), apagar, valor, mínimo, máximo, só inteiros, e onde cada parâmetro é usado.
+- Separador Correr: duração, aquecimento, réplicas, semente e nível de confiança; resultados por objeto com intervalos de confiança; exportação das réplicas em CSV.
+- Novo, Abrir e Guardar modelos em JSON (.r4des.json); exemplos "Fila M/M/c" e "Linha com dois postos" (com retrabalho).
+- Desfazer e refazer (⌘Z, ⇧⌘Z), apagar com Delete, e gravação automática do modelo no browser.
+
 ## v0.0.2 · 2026-12-17
 
 Motor de simulação, separado da interface.

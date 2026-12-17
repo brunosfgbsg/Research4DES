@@ -1,0 +1,159 @@
+/**
+ * Editor do modelo: barra de ferramentas, paleta, tela e painel lateral com separadores.
+ */
+import { EditorStore } from '../../app/editorStore';
+import { newModel, parseModel, removeLink, removeObject } from '../../app/modelOps';
+import { EXAMPLE_MODELS } from '../../engine';
+import { download, esc } from '../util';
+import { createCanvas } from './canvas';
+import { createInspector } from './inspector';
+import { createPalette } from './palette';
+import { createParametersPanel } from './parametersPanel';
+import { createRunPanel } from './runPanel';
+
+export function mountEditor(root: HTMLElement): EditorStore {
+  const store = new EditorStore();
+
+  root.innerHTML = `
+    <div class="toolbar">
+      <button type="button" class="btn" data-act="new">Novo</button>
+      <button type="button" class="btn" data-act="open">Abrir…</button>
+      <button type="button" class="btn" data-act="save">Guardar</button>
+      <select class="btn" data-act="example" aria-label="Exemplos">
+        <option value="">Exemplos…</option>
+        ${EXAMPLE_MODELS.map((m, i) => `<option value="${i}">${esc(m.name)}</option>`).join('')}
+      </select>
+      <span class="sep"></span>
+      <button type="button" class="btn" data-act="undo" title="Desfazer (⌘Z)">↶</button>
+      <button type="button" class="btn" data-act="redo" title="Refazer (⇧⌘Z)">↷</button>
+      <button type="button" class="btn" data-act="fit" title="Ajustar a vista ao modelo">Ajustar vista</button>
+      <span class="sep"></span>
+      <button type="button" class="btn primary" data-act="run">▶ Correr</button>
+      <span class="toast" aria-live="polite"></span>
+      <span class="model-name"></span>
+      <input type="file" accept=".json,application/json" hidden>
+    </div>
+    <div class="editor">
+      <aside class="left"></aside>
+      <div class="center"></div>
+      <aside class="right">
+        <div class="tabs" role="tablist">
+          <button type="button" role="tab" data-tab="props" class="active">Propriedades</button>
+          <button type="button" role="tab" data-tab="params">Parâmetros</button>
+          <button type="button" role="tab" data-tab="run">Correr</button>
+        </div>
+        <div class="tab-body" data-body="props"></div>
+        <div class="tab-body" data-body="params" hidden></div>
+        <div class="tab-body" data-body="run" hidden></div>
+      </aside>
+    </div>
+    <datalist id="r4des-params"></datalist>`;
+
+  const toast = root.querySelector<HTMLSpanElement>('.toast')!;
+  let toastTimer = 0;
+  const message = (msg: string, isError = false) => {
+    toast.textContent = msg;
+    toast.className = `toast ${isError ? 'error' : 'ok'} show`;
+    clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => toast.classList.remove('show'), 4000);
+  };
+
+  const canvas = createCanvas(store, message);
+  root.querySelector('.center')!.append(canvas.element);
+  const center = () => {
+    const r = canvas.element.getBoundingClientRect();
+    return canvas.toWorld(r.left + r.width / 2, r.top + r.height / 2);
+  };
+  root.querySelector('.left')!.append(createPalette(store, center));
+  root.querySelector('[data-body=props]')!.append(createInspector(store, message));
+  root.querySelector('[data-body=params]')!.append(createParametersPanel(store, message));
+  const runPanel = createRunPanel(store);
+  root.querySelector('[data-body=run]')!.append(runPanel.element);
+
+  const showTab = (name: string) => {
+    root.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
+    root.querySelectorAll<HTMLElement>('[data-body]').forEach((b) => (b.hidden = b.dataset.body !== name));
+  };
+  root.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab!)));
+
+  // Barra de ferramentas
+  const fileInput = root.querySelector<HTMLInputElement>('input[type=file]')!;
+  const btn = (act: string) => root.querySelector<HTMLButtonElement>(`[data-act=${act}]`)!;
+  btn('new').addEventListener('click', () => {
+    store.load(newModel());
+    canvas.fit();
+    message('Modelo novo. Pode desfazer para voltar ao anterior.');
+  });
+  btn('open').addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', async () => {
+    const f = fileInput.files?.[0];
+    fileInput.value = '';
+    if (!f) return;
+    try {
+      store.load(parseModel(await f.text()));
+      canvas.fit();
+      message(`Aberto: ${f.name}`);
+    } catch (e) {
+      message((e as Error).message, true);
+    }
+  });
+  btn('save').addEventListener('click', () => {
+    const name = store.model.name.replace(/[^\p{L}\p{N}_-]+/gu, '_') || 'modelo';
+    download(`${name}.r4des.json`, JSON.stringify(store.model, null, 2));
+  });
+  const ex = root.querySelector<HTMLSelectElement>('[data-act=example]')!;
+  ex.addEventListener('change', () => {
+    const m = EXAMPLE_MODELS[Number(ex.value)];
+    ex.value = '';
+    if (!m) return;
+    store.load(m);
+    canvas.fit();
+    message(`Exemplo carregado: ${m.name}`);
+  });
+  btn('undo').addEventListener('click', () => store.undo());
+  btn('redo').addEventListener('click', () => store.redo());
+  btn('fit').addEventListener('click', () => canvas.fit());
+  btn('run').addEventListener('click', () => {
+    showTab('run');
+    runPanel.run();
+  });
+
+  const datalist = root.querySelector<HTMLDataListElement>('#r4des-params')!;
+  const modelName = root.querySelector<HTMLSpanElement>('.model-name')!;
+  const sync = () => {
+    btn('undo').disabled = !store.canUndo;
+    btn('redo').disabled = !store.canRedo;
+    modelName.textContent = store.model.name;
+    datalist.innerHTML = Object.keys(store.model.parameters ?? {})
+      .map((p) => `<option value="${esc(p)}"></option>`)
+      .join('');
+  };
+  store.subscribe(sync);
+  sync();
+
+  // Teclado
+  document.addEventListener('keydown', (e) => {
+    const t = e.target as HTMLElement;
+    if (t.closest('input, textarea, select, [contenteditable]')) return;
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.key.toLowerCase() === 'z') {
+      e.preventDefault();
+      if (e.shiftKey) store.redo();
+      else store.undo();
+    } else if (mod && e.key.toLowerCase() === 'y') {
+      e.preventDefault();
+      store.redo();
+    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      const s = store.selection;
+      if (!s) return;
+      e.preventDefault();
+      if (s.kind === 'object') store.edit((m) => removeObject(m, s.id));
+      else store.edit((m) => removeLink(m, s.index));
+    } else if (e.key === 'Escape') {
+      store.select(null);
+    }
+  });
+
+  requestAnimationFrame(() => canvas.fit());
+  return store;
+}

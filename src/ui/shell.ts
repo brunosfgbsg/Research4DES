@@ -1,7 +1,7 @@
 import type { Settings } from '../app/settings';
 import { applyUpdate } from '../app/updates';
 import { APP_VERSION } from '../app/version';
-import { createEnginePanel } from './enginePanel';
+import { mountEditor } from './editor/editor';
 import { createSettingsPanel } from './settingsPanel';
 
 export interface Shell {
@@ -24,22 +24,10 @@ export function mountShell(root: HTMLElement, settings: Settings): Shell {
       </nav>
     </header>
     <div class="update-banner" id="update-banner" hidden></div>
-    <main class="workspace">
-      <section class="card placeholder">
-        <h1>Simulador de eventos discretos</h1>
-        <p>O motor de simulação já corre. As próximas versões acrescentam a modelação
-        em fluxo de processo e a vista 3D.</p>
-        <ol class="roadmap">
-          <li class="done">Base da web app, definições e atualizações</li>
-          <li class="done">Motor de simulação (separado da interface)</li>
-          <li>Modelação em fluxo de processo</li>
-          <li>Vista 3D</li>
-        </ol>
-      </section>
-    </main>
+    <main class="workspace"></main>
   `;
 
-  root.querySelector('.workspace')!.appendChild(createEnginePanel());
+  mountEditor(root.querySelector<HTMLElement>('.workspace')!);
 
   const panel = createSettingsPanel(settings);
   root.appendChild(panel.element);
