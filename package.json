@@ -1,12 +1,12 @@
 {
   "name": "research4des",
   "private": true,
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Simulador de eventos discretos para investigação: fluxo de processo, animação 3D e geração automática de cenários.",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && tsc -p tsconfig.engine.json --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
