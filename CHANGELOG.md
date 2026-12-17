@@ -3,6 +3,20 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.0.4 · 2026-12-17
+
+Vista 3D.
+
+- Separador Fluxo / 3D na tela: o mesmo modelo nas duas vistas.
+- Cena 3D em Three.js com chão, grelha, sombras e câmara orbital (rodar, aproximar, deslocar). "Ajustar vista" enquadra o modelo.
+- Formas de base para Source, Server e Sink; ligações desenhadas no chão com o sentido do fluxo.
+- Animação ao vivo: o motor corre aos poucos e as entidades aparecem em fila, em serviço (uma por unidade de capacidade) e em deslocação nas ligações. Reproduzir, pausa (espaço), recomeçar, velocidade de 0,5× a 100×, relógio e estado de cada posto.
+- Ligações com tempo de deslocação (valor fixo, distribuição ou parâmetro); conta no tempo em sistema.
+- Modelos glTF/GLB por objeto e para as entidades (por endereço), com tamanho normalizado e animações próprias do modelo a tocar.
+- Pegas para mover, rodar e escalar cada objeto na vista 3D (W, E, R), com escala proporcional e encaixe na grelha; as alterações ficam no modelo e podem ser desfeitas.
+- Motor: avanço por etapas (start, advanceTo, results) para a animação, com os mesmos resultados de uma corrida completa.
+- Exemplo "Linha com dois postos" passa a ter tempos de deslocação.
+
 ## v0.0.3 · 2026-12-17
 
 Modelação em fluxo de processo.

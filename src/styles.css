@@ -206,3 +206,23 @@ input.is-param { color: var(--accent); font-weight: 600; }
 @media (max-width: 900px) {
   .editor { grid-template-columns: 130px 1fr 280px; }
 }
+
+/* ---------- vista 3D ---------- */
+.view-switch { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; box-shadow: 0 1px 3px rgb(0 0 0 / .08); }
+.view-switch button { border: 0; background: none; padding: 6px 18px; font: inherit; font-size: 14px; color: var(--muted); cursor: pointer; }
+.view-switch button.active { background: var(--accent); color: var(--accent-text); }
+.view3d { position: absolute; inset: 0; outline: none; }
+.view3d-canvas { width: 100%; height: 100%; display: block; }
+.view3d-bar { position: absolute; left: 12px; bottom: 12px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 6px 8px; box-shadow: var(--shadow); }
+.view3d-bar .btn { padding: 4px 10px; font-size: 14px; }
+.view3d-bar .btn.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.view3d-bar .speed { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+.view3d-bar select { font: inherit; font-size: 13px; padding: 3px 4px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+.view3d-bar .clock { font-variant-numeric: tabular-nums; font-size: 13px; min-width: 90px; }
+.view3d-bar .sep { width: 1px; height: 20px; background: var(--border); }
+.view3d-info { position: absolute; right: 12px; top: 12px; background: rgb(255 255 255 / .85); color: #1c2330; border-radius: 8px; padding: 6px 10px; font-size: 12.5px; line-height: 1.6; pointer-events: none; }
+.view3d-info:empty { display: none; }
+.view3d-error { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); background: var(--surface); color: var(--error); border: 1px solid var(--error); border-radius: 8px; padding: 8px 12px; max-width: 70%; font-size: 13px; }
+.visual-box { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 8px; }
+.visual-box summary { font-size: 13.5px; font-weight: 500; color: var(--text); margin-bottom: 8px; }
+.param-grid.two { grid-template-columns: 1fr 1fr; margin-bottom: 6px; }

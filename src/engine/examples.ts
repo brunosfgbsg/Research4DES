@@ -68,7 +68,7 @@ export const LINE2_MODEL: Model = {
   format: MODEL_FORMAT,
   formatVersion: MODEL_FORMAT_VERSION,
   name: 'Linha com dois postos',
-  description: 'Duas operações em série, com operadores variáveis em cada posto e 10% de retrabalho no posto 2.',
+  description: 'Duas operações em série, com operadores variáveis em cada posto, 10% de retrabalho no posto 2 e tempos de deslocação entre postos.',
   timeUnit: 'min',
   parameters: {
     TempoEntreChegadas: { default: 5, min: 3, max: 8, description: 'Média do tempo entre chegadas de peças.' },
@@ -93,11 +93,11 @@ export const LINE2_MODEL: Model = {
     { id: 'Saida', type: 'Sink', position: { x: 880, y: 0 } },
   ],
   links: [
-    { from: 'Entrada', to: 'Posto1' },
-    { from: 'Posto1', to: 'Posto2' },
-    { from: 'Posto2', to: 'Inspecao' },
-    { from: 'Inspecao', to: 'Saida', weight: 9 },
-    { from: 'Inspecao', to: 'Posto2', weight: 1 },
+    { from: 'Entrada', to: 'Posto1', travelTime: 1 },
+    { from: 'Posto1', to: 'Posto2', travelTime: 1 },
+    { from: 'Posto2', to: 'Inspecao', travelTime: 1 },
+    { from: 'Inspecao', to: 'Saida', weight: 9, travelTime: 1 },
+    { from: 'Inspecao', to: 'Posto2', weight: 1, travelTime: 2 },
   ],
 };
 

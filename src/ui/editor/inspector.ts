@@ -106,7 +106,15 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
       <label class="field"><span>Nome</span><input id="m-name" value="${esc(m.name)}"></label>
       <label class="field"><span>Descrição</span><textarea id="m-desc" rows="3">${esc(m.description ?? '')}</textarea></label>
       <label class="field"><span>Unidade de tempo</span><input id="m-unit" value="${esc(m.timeUnit ?? '')}" placeholder="ex.: min"></label>
+      <label class="field"><span>Modelo 3D das entidades (endereço .glb)</span><input id="m-ent" value="${esc(m.entityVisual?.model ?? '')}" placeholder="vazio = esfera"></label>
       <p class="muted small">${m.objects.length} objetos, ${m.links.length} ligações. Selecione um bloco ou uma ligação para editar.</p>`;
+    el.querySelector<HTMLInputElement>('#m-ent')!.addEventListener('change', (e) =>
+      commit((mm) => {
+        const url = (e.target as HTMLInputElement).value.trim();
+        if (url) mm.entityVisual = { ...(mm.entityVisual ?? {}), model: url };
+        else delete mm.entityVisual;
+      }),
+    );
     el.querySelector<HTMLInputElement>('#m-name')!.addEventListener('change', (e) =>
       commit((mm) => void (mm.name = (e.target as HTMLInputElement).value.trim() || 'Modelo sem nome')),
     );
@@ -125,7 +133,16 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
       <p><strong>${esc(l.from)}</strong> → <strong>${esc(l.to)}</strong></p>
       <label class="field"><span>Peso</span><input id="l-weight" type="number" min="0" step="any" value="${l.weight ?? 1}"></label>
       <p class="muted small">Quando um objeto tem várias saídas, cada entidade escolhe uma ao acaso, com probabilidade proporcional ao peso.</p>
+      <div class="travel"></div>
       <button type="button" class="btn danger" id="l-del">Apagar ligação</button>`;
+    el.querySelector('.travel')!.append(
+      propertyLikeEditor('Tempo de deslocação', 'Tempo que a entidade leva a percorrer a ligação. Na vista 3D vê-se a entidade a deslocar-se.', l.travelTime ?? 0, (v) =>
+        commit((m) => {
+          if (v === undefined || v === 0 || v === null) delete m.links[index].travelTime;
+          else m.links[index].travelTime = v;
+        }),
+      ),
+    );
     el.querySelector<HTMLInputElement>('#l-weight')!.addEventListener('change', (e) => {
       const w = Number((e.target as HTMLInputElement).value);
       commit((m) => {
@@ -153,7 +170,40 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
       <label class="field"><span>Nome</span><input id="o-id" value="${esc(obj.id)}"></label>
       <p class="muted small">Tipo: <strong>${esc(typeInfo.lineage.join(' → '))}</strong></p>
       <div class="props"></div>
+      <details class="visual-box" ${obj.visual ? 'open' : ''}>
+        <summary>Aspeto 3D</summary>
+        <label class="field"><span>Modelo glTF (endereço .glb ou .gltf)</span>
+          <input id="v-model" value="${esc(obj.visual?.model ?? '')}" placeholder="vazio = forma de base"></label>
+        <div class="param-grid two">
+          <label><span>Escala</span><input id="v-scale" value="${obj.visual?.scale ?? 1}" inputmode="decimal"></label>
+          <label><span>Rotação (°)</span><input id="v-rot" value="${obj.visual?.rotation ?? 0}" inputmode="decimal"></label>
+        </div>
+        <p class="muted small">Também pode ajustar na vista 3D com as pegas. Modelos livres:
+          <a href="https://kenney.nl/assets?q=3d" target="_blank" rel="noopener">Kenney</a>,
+          <a href="https://quaternius.com" target="_blank" rel="noopener">Quaternius</a>,
+          <a href="https://poly.pizza" target="_blank" rel="noopener">Poly Pizza</a>.</p>
+      </details>
       <button type="button" class="btn danger" id="o-del">Apagar objeto</button>`;
+    const setVisual = (patch: Record<string, unknown>) =>
+      commit((mm) => {
+        const o = mm.objects.find((x) => x.id === id);
+        if (!o) return;
+        const v: Record<string, unknown> = { ...(o.visual ?? {}), ...patch };
+        for (const k of Object.keys(v)) if (v[k] === undefined) delete v[k];
+        o.visual = Object.keys(v).length ? (v as typeof o.visual) : undefined;
+        if (!o.visual) delete o.visual;
+      });
+    el.querySelector<HTMLInputElement>('#v-model')!.addEventListener('change', (e) => setVisual({ model: (e.target as HTMLInputElement).value.trim() || undefined }));
+    el.querySelector<HTMLInputElement>('#v-scale')!.addEventListener('change', (e) => {
+      const n = Number((e.target as HTMLInputElement).value.replace(',', '.'));
+      if (!(n > 0)) return onMessage('A escala tem de ser um número positivo.', true);
+      setVisual({ scale: n === 1 ? undefined : n });
+    });
+    el.querySelector<HTMLInputElement>('#v-rot')!.addEventListener('change', (e) => {
+      const n = Number((e.target as HTMLInputElement).value.replace(',', '.'));
+      if (!Number.isFinite(n)) return onMessage('A rotação tem de ser um número.', true);
+      setVisual({ rotation: n % 360 || undefined });
+    });
     el.querySelector<HTMLInputElement>('#o-id')!.addEventListener('change', (e) => {
       const newId = (e.target as HTMLInputElement).value.trim();
       const err = store.edit((mm) => renameObject(mm, id, newId));
@@ -228,6 +278,34 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
       }
     } else {
       row.append(scalarInput(current, (v) => set(v), def.kind === 'integer' && def.default === null ? 'sem limite' : undefined));
+    }
+    return row;
+  }
+
+  /** Editor de um valor fora das propriedades do tipo (ex.: tempo de deslocação). */
+  function propertyLikeEditor(title: string, description: string, value: ValueExpr, onSet: (v: ValueExpr | undefined) => void): HTMLElement {
+    const row = document.createElement('div');
+    row.className = 'prop';
+    row.innerHTML = `<div class="prop-head"><span title="${esc(description)}">${esc(title)}</span></div>`;
+    const isDist = !!value && typeof value === 'object' && 'dist' in value;
+    const sel = document.createElement('select');
+    sel.innerHTML = `<option value="fixed">Valor fixo</option>` + Object.entries(DIST_LABELS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
+    sel.value = isDist ? String((value as { dist: string }).dist) : 'fixed';
+    sel.addEventListener('change', () => {
+      if (sel.value === 'fixed') onSet(0);
+      else onSet({ dist: sel.value as 'exponential', ...(DIST_DEFAULTS[sel.value] as Record<string, ValueExpr>) });
+    });
+    row.append(sel);
+    if (!isDist) row.append(scalarInput(value, (v) => onSet(v)));
+    else {
+      const obj = value as Record<string, ValueExpr>;
+      for (const f of DIST_FIELDS[sel.value].filter((x) => x !== 'values' && x !== 'probs')) {
+        const lab = document.createElement('label');
+        lab.className = 'subfield';
+        lab.innerHTML = `<span>${FIELD_LABELS[f]}</span>`;
+        lab.append(scalarInput(obj[f], (v) => onSet({ ...(obj as object), [f]: v } as ValueExpr)));
+        row.append(lab);
+      }
     }
     return row;
   }

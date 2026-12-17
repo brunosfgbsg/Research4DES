@@ -24,6 +24,9 @@ export interface TraceEvent {
   kind: 'create' | 'enter' | 'leave' | 'seize' | 'release' | 'destroy' | 'queue';
   object: string;
   entity?: number;
+  /** Em 'leave': objeto de destino e instante de chegada (há tempo de deslocação). */
+  to?: string;
+  arrive?: number;
 }
 
 export interface ReplicationOptions {
@@ -154,25 +157,54 @@ export class Simulation {
     }
   }
 
-  /** Corre a réplica até `length` e devolve as estatísticas. */
-  run(length: number, warmup = 0): ReplicationResult {
-    if (!(length > 0)) throw new Error('A duração da réplica tem de ser positiva.');
-    if (warmup < 0 || warmup >= length) throw new Error('O aquecimento tem de estar entre 0 e a duração.');
+  private started = false;
+  private warmup = 0;
+
+  /** Prepara a réplica (eventos iniciais e fim do aquecimento). Chamado por run() ou pela animação. */
+  start(warmup = 0): void {
+    if (this.started) return;
+    this.started = true;
+    this.warmup = warmup;
     for (const o of this.objects.values()) {
       const start = o.type.processes.OnRunStart;
       if (start) this.calendar.schedule(0, () => this.execute({ entity: null, obj: o, frames: [{ steps: start, i: 0 }] }));
     }
     if (warmup > 0) this.calendar.schedule(warmup, () => this.resetStatistics(), -1);
+  }
 
-    while (this.calendar.peekTime() <= length) {
+  /** Processa todos os eventos até ao instante t (inclusive) e avança o relógio para t. */
+  advanceTo(t: number): void {
+    this.start(this.warmup);
+    while (this.calendar.peekTime() <= t) {
       const ev = this.calendar.pop()!;
       if (ev.cancelled) continue;
       this.now = ev.time;
       this.stepBudget = MAX_STEPS_PER_EVENT;
       ev.action();
     }
+    if (t > this.now) this.now = t;
+  }
+
+  /** Estatísticas no instante atual. */
+  results(): ReplicationResult {
+    return this.collect(this.warmup);
+  }
+
+  /** Corre a réplica até `length` e devolve as estatísticas. */
+  run(length: number, warmup = 0): ReplicationResult {
+    if (!(length > 0)) throw new Error('A duração da réplica tem de ser positiva.');
+    if (warmup < 0 || warmup >= length) throw new Error('O aquecimento tem de estar entre 0 e a duração.');
+    this.start(warmup);
+    this.advanceTo(length);
     this.now = length;
     return this.collect(warmup);
+  }
+
+  /** Estado visível de cada objeto (para animação): fila e unidades ocupadas. */
+  objectState(id: string): { queue: number[]; busy: number; capacity: number } | undefined {
+    const o = this.objects.get(id);
+    if (!o) return undefined;
+    return { queue: o.queue.map((w) => w.token.entity?.id ?? -1), busy: o.busy, capacity: o.capacity };
   }
 
   private resetStatistics(): void {
@@ -328,12 +360,24 @@ export class Simulation {
           if (!token.entity) throw new Error(`${obj.id}: transfer sem entidade`);
           const link = this.pickLink(obj);
           const target = this.objects.get(link.to)!;
+          const travel = link.travelTime === undefined ? 0 : Math.max(0, this.eval(link.travelTime, obj));
           obj.st.exited++;
-          this.emit('leave', obj, token.entity);
-          token.obj = target;
-          token.frames = [{ steps: target.type.processes.OnEntered ?? [], i: 0 }];
-          target.st.entered++;
-          this.emit('enter', target, token.entity);
+          this.trace?.({ time: this.now, kind: 'leave', object: obj.id, entity: token.entity.id, to: target.id, arrive: this.now + travel });
+          const arrive = () => {
+            token.obj = target;
+            token.frames = [{ steps: target.type.processes.OnEntered ?? [], i: 0 }];
+            target.st.entered++;
+            this.emit('enter', target, token.entity);
+          };
+          if (travel > 0) {
+            this.calendar.schedule(this.now + travel, () => {
+              arrive();
+              this.execute(token);
+            });
+            token.frames = [];
+            return;
+          }
+          arrive();
           break;
         }
         case 'destroy': {

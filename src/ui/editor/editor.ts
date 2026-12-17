@@ -5,6 +5,7 @@ import { EditorStore } from '../../app/editorStore';
 import { newModel, parseModel, removeLink, removeObject } from '../../app/modelOps';
 import { EXAMPLE_MODELS } from '../../engine';
 import { download, esc } from '../util';
+import { create3DView } from '../view3d/scene3d';
 import { createCanvas } from './canvas';
 import { createInspector } from './inspector';
 import { createPalette } from './palette';
@@ -35,7 +36,12 @@ export function mountEditor(root: HTMLElement): EditorStore {
     </div>
     <div class="editor">
       <aside class="left"></aside>
-      <div class="center"></div>
+      <div class="center">
+        <div class="view-switch" role="tablist">
+          <button type="button" data-view="flow" class="active">Fluxo</button>
+          <button type="button" data-view="3d">3D</button>
+        </div>
+      </div>
       <aside class="right">
         <div class="tabs" role="tablist">
           <button type="button" role="tab" data-tab="props" class="active">Propriedades</button>
@@ -60,6 +66,17 @@ export function mountEditor(root: HTMLElement): EditorStore {
 
   const canvas = createCanvas(store, message);
   root.querySelector('.center')!.append(canvas.element);
+  const view3d = create3DView(store, message);
+  view3d.element.hidden = true;
+  root.querySelector('.center')!.append(view3d.element);
+  const showView = (v: 'flow' | '3d') => {
+    root.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
+    canvas.element.hidden = v !== 'flow';
+    view3d.element.hidden = v !== '3d';
+    view3d.setActive(v === '3d');
+    if (v === 'flow') canvas.element.focus();
+  };
+  root.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view as 'flow' | '3d')));
   const center = () => {
     const r = canvas.element.getBoundingClientRect();
     return canvas.toWorld(r.left + r.width / 2, r.top + r.height / 2);
@@ -108,11 +125,12 @@ export function mountEditor(root: HTMLElement): EditorStore {
     if (!m) return;
     store.load(m);
     canvas.fit();
+    if (!view3d.element.hidden) view3d.frame();
     message(`Exemplo carregado: ${m.name}`);
   });
   btn('undo').addEventListener('click', () => store.undo());
   btn('redo').addEventListener('click', () => store.redo());
-  btn('fit').addEventListener('click', () => canvas.fit());
+  btn('fit').addEventListener('click', () => (view3d.element.hidden ? canvas.fit() : view3d.frame()));
   btn('run').addEventListener('click', () => {
     showTab('run');
     runPanel.run();

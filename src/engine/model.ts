@@ -78,6 +78,19 @@ export interface ObjectInstance {
   properties?: Record<string, ValueExpr>;
   /** Posição no ecrã (fluxo 2D) e na cena 3D; o motor ignora. */
   position?: { x: number; y: number; z?: number };
+  /** Aspeto na vista 3D; o motor ignora. */
+  visual?: VisualSpec;
+}
+
+export interface VisualSpec {
+  /** Endereço de um modelo glTF/GLB. Sem modelo, usa a forma de base do tipo. */
+  model?: string;
+  /** Escala uniforme (1 = tamanho normalizado). */
+  scale?: number;
+  /** Rotação em torno do eixo vertical, em graus. */
+  rotation?: number;
+  /** Deslocamento em relação à posição do bloco, em metros. */
+  offset?: { x: number; y: number; z: number };
 }
 
 export interface Link {
@@ -85,6 +98,8 @@ export interface Link {
   to: string;
   /** Peso para escolher entre várias saídas (por omissão 1). */
   weight?: number;
+  /** Tempo de deslocação ao longo da ligação (por omissão 0). */
+  travelTime?: ValueExpr;
 }
 
 export interface Model {
@@ -94,6 +109,8 @@ export interface Model {
   description?: string;
   /** Unidade de tempo, só informativa (ex.: "min"). */
   timeUnit?: string;
+  /** Aspeto das entidades na vista 3D. */
+  entityVisual?: VisualSpec;
   parameters?: Record<string, ParameterDef>;
   objectTypes?: ObjectTypeDef[];
   objects: ObjectInstance[];
