@@ -43,12 +43,15 @@ export interface Entity {
   type: string;
   /** Atributos da entidade. */
   states: Record<string, Value>;
+  /** Lotes ou grupos temporários que esta transporta (Juntar, Sincronizar), um nível por agrupamento; o Separar desfaz o último. */
+  batch?: Entity[][];
 }
 
 /** Acontecimentos que a animação (2D ou 3D) pode seguir. */
 export interface TraceEvent {
   time: number;
-  kind: 'create' | 'enter' | 'leave' | 'seize' | 'release' | 'destroy' | 'queue';
+  /** 'join': a entidade entrou num lote e deixa de se ver; volta a aparecer com 'create' quando o lote se desfaz. */
+  kind: 'create' | 'enter' | 'leave' | 'seize' | 'release' | 'destroy' | 'queue' | 'join';
   object: string;
   entity?: number;
   /** Em 'leave': objeto de destino e instante de chegada (há tempo de deslocação). */
@@ -84,6 +87,8 @@ interface Token {
   entity: Entity | null;
   obj: ObjRuntime;
   frames: Frame[];
+  /** Entrada por onde a entidade chegou (objetos com entradas numeradas). */
+  port?: string;
 }
 
 interface Waiting {
@@ -91,7 +96,20 @@ interface Waiting {
   units: number;
   since: number;
   key: number;
-  resource: ResRt;
+  /** Recurso pedido (só nas filas de seize). */
+  resource?: ResRt;
+  /** Código do sinal por que espera (Reter em modo sinal). */
+  code?: number;
+  /** Valor do atributo de agrupamento (Juntar e Sincronizar por atributo). */
+  group?: Value;
+}
+
+/** Bloco que espera por uma condição ou sinal (Reter, Juntar flexível). */
+interface Waiter {
+  obj: ObjRuntime;
+  q: QueueRt;
+  kind: 'hold' | 'batch';
+  step: Extract<Step, { step: 'hold' }> | Extract<Step, { step: 'batch' }>;
 }
 
 interface QueueRt {
@@ -169,6 +187,9 @@ export class Simulation {
   private currentEntity: Entity | null = null;
   private currentObj: ObjRuntime | null = null;
   private ctx: ExprContext;
+  /** Blocos à espera de condição (testados depois de cada acontecimento) e de sinal. */
+  private condWaiters = new Map<QueueRt, Waiter>();
+  private signalWaiters = new Map<QueueRt, Waiter>();
 
   constructor(model: Model, opts: Omit<ReplicationOptions, 'length' | 'warmup'> = {}) {
     const library = opts.library ?? BASE_LIBRARY;
@@ -283,9 +304,93 @@ export class Simulation {
     return { queue: q ? q.items.map((w) => w.token.entity?.id ?? -1) : [], busy: r?.busy ?? 0, capacity: r?.capacity ?? Infinity };
   }
 
-  /** Chamado depois de cada acontecimento (os blocos Reter e Juntar usam isto). */
+  /** Depois de cada acontecimento, testa as condições dos blocos Reter e Juntar flexível. */
   protected afterEvent(): void {
-    /* reservado */
+    for (const w of this.condWaiters.values()) {
+      for (let guard = 0; w.q.items.length > 0; guard++) {
+        if (guard > 100000) throw new Error(`${w.obj.id}: a condição de espera nunca deixa de ser verdadeira`);
+        const head = w.q.items[0];
+        const cond = this.raw(w.step.condition, w.obj);
+        if (cond === null || cond === undefined || cond === '' || !truthy(this.evalValue(cond as ValueExpr, w.obj, head.token.entity))) break;
+        if (w.kind === 'batch') {
+          this.formBatch(w, this.groupOf(w.q, head.group));
+          continue;
+        }
+        const step = w.step as Extract<Step, { step: 'hold' }>;
+        const n = Math.max(1, Math.floor(this.evalNum(step.release ?? 1, w.obj, head.token.entity)));
+        const out = w.q.items.slice(0, n);
+        for (const x of out) this.unqueue(w.q, x);
+        for (const x of out) this.execute(x.token);
+      }
+    }
+  }
+
+  /** Valor tal como está na propriedade (null = campo vazio). */
+  private raw(v: ValueExpr | undefined, obj: ObjRuntime): PropValue | undefined {
+    if (v && typeof v === 'object' && !Array.isArray(v) && 'prop' in v && Object.keys(v).length === 1) return obj.props[(v as { prop: string }).prop];
+    return v;
+  }
+
+  private unqueue(q: QueueRt, w: Waiting): void {
+    const i = q.items.indexOf(w);
+    if (i < 0) return;
+    q.items.splice(i, 1);
+    q.length.update(q.items.length, this.now);
+    q.wait.record(this.now - w.since);
+  }
+
+  private groupOf(q: QueueRt, group: Value | undefined): Waiting[] {
+    return q.items.filter((x) => x.group === group);
+  }
+
+  /** Forma um lote com as entidades indicadas: a primeira leva as outras. */
+  private formBatch(w: Waiter, items: Waiting[]): void {
+    const step = w.step as Extract<Step, { step: 'batch' }>;
+    const size = Math.max(1, Math.floor(this.evalNum(step.size, w.obj, items[0]?.token.entity ?? null)));
+    const take = items.slice(0, size);
+    if (!take.length) return;
+    for (const x of take) this.unqueue(w.q, x);
+    const permanent = this.text(step.kind, w.obj) === 'Permanente';
+    this.joinInto(w.obj, take[0].token, take.slice(1).map((x) => x.token), permanent);
+    this.resume(take[0].token);
+  }
+
+  /** Junta as entidades dos tokens ao token que as leva (lote temporário) ou tira-as do sistema (permanente). */
+  private joinInto(obj: ObjRuntime, carrier: Token, others: Token[], permanent: boolean): void {
+    const ce = carrier.entity!;
+    const level: Entity[] = [];
+    for (const t of others) {
+      const e = t.entity!;
+      t.frames = [];
+      if (permanent) {
+        this.exitEntity(e);
+        this.emit('destroy', obj, e);
+      } else {
+        level.push(e);
+        this.emit('join', obj, e);
+      }
+    }
+    if (!permanent) (ce.batch ??= []).push(level); // mesmo vazio: o Separar desfaz este nível e não o anterior
+  }
+
+  /** Estatísticas de saída do sistema (e das entidades que leva num lote). */
+  private exitEntity(ent: Entity, obj?: ObjRuntime): void {
+    const tis = this.now - ent.createdAt;
+    obj?.st.timeInSystem.record(tis);
+    this.systemTime.record(tis);
+    this.wip.add(-1, this.now);
+    const ts = this.typeStat(ent.type);
+    ts.out++;
+    ts.time.record(tis);
+    ts.wip.add(-1, this.now);
+    for (const level of ent.batch ?? []) for (const m of level) this.exitEntity(m);
+  }
+
+  /** Novo token que sai já pela saída indicada (cópias, entidades de um lote desfeito, Sincronizar). */
+  private sendOut(entity: Entity, obj: ObjRuntime, port: string, token?: Token): void {
+    const t = token ?? { entity, obj, frames: [] };
+    t.frames = [{ steps: [{ step: 'transfer', port }], i: 0 }];
+    this.resume(t);
   }
 
   private resetStatistics(): void {
@@ -327,7 +432,7 @@ export class Simulation {
     const ownQueues = new Set<string>();
     for (const o of this.objects.values()) {
       const id = o.id;
-      if (o.type.processes.OnRunStart) r[`${id}.Criadas`] = o.st.created;
+      if (o.type.processes.OnRunStart || o.st.created > 0) r[`${id}.Criadas`] = o.st.created;
       if (o.ownResource) {
         const res = o.ownResource;
         const q = this.queues.get(`Fila_${id}`);
@@ -721,16 +826,7 @@ export class Simulation {
           break;
         }
         case 'destroy': {
-          if (ent) {
-            const tis = this.now - ent.createdAt;
-            obj.st.timeInSystem.record(tis);
-            this.systemTime.record(tis);
-            this.wip.add(-1, this.now);
-            const ts = this.typeStat(ent.type);
-            ts.out++;
-            ts.time.record(tis);
-            ts.wip.add(-1, this.now);
-          }
+          if (ent) this.exitEntity(ent, obj);
           obj.st.destroyed++;
           this.emit('destroy', obj, ent);
           token.frames = [];
@@ -795,6 +891,139 @@ export class Simulation {
           t.record(this.evalNum(step.value, obj, ent));
           break;
         }
+        case 'hold': {
+          const mode = this.text(step.mode, obj) ?? 'Condicao';
+          const disc = (this.text(step.discipline, obj) ?? 'FIFO') as QueueDiscipline;
+          const attr = this.text(step.attribute, obj);
+          const q = this.queueFor(obj, disc, attr);
+          q.entries++;
+          const keyV = attr && ent ? ent.states[attr] : 0;
+          const w: Waiting = { token, units: 0, since: this.now, key: typeof keyV === 'number' ? keyV : 0 };
+          if (mode === 'Condicao') {
+            this.condWaiters.set(q, { obj, q, kind: 'hold', step });
+            if (q.items.length === 0 && truthy(this.evalValue(this.raw(step.condition, obj) as ValueExpr, obj, ent))) {
+              q.wait.record(0);
+              break;
+            }
+          } else if (mode === 'Sinal') {
+            this.signalWaiters.set(q, { obj, q, kind: 'hold', step });
+            w.code = this.evalNum(step.signal ?? 0, obj, ent);
+          } else {
+            const t = Math.max(0, this.evalNum(step.maxTime ?? 0, obj, ent));
+            this.calendar.schedule(this.now + t, () => {
+              if (!q.items.includes(w)) return;
+              const n = Math.max(1, Math.floor(this.evalNum(step.release ?? 1, obj, ent)));
+              const out = [w, ...q.items.filter((x) => x !== w).slice(0, n - 1)];
+              for (const x of out) this.unqueue(q, x);
+              for (const x of out) this.resume(x.token);
+            });
+          }
+          this.enqueue(q, w);
+          this.emit('queue', obj, ent);
+          return;
+        }
+        case 'signal': {
+          const code = this.evalNum(step.code, obj, ent);
+          const lim = this.raw(step.limit, obj);
+          const limit = lim === null || lim === undefined || lim === '' ? Infinity : this.evalNum(lim as ValueExpr, obj, ent);
+          for (const w of this.signalWaiters.values()) {
+            if (w.kind === 'hold') {
+              const out = w.q.items.filter((x) => x.code === code).slice(0, limit);
+              for (const x of out) this.unqueue(w.q, x);
+              for (const x of out) this.resume(x.token); // a entidade que sinaliza segue primeiro
+            } else if (w.q.items.length) {
+              const sig = this.raw((w.step as Extract<Step, { step: 'batch' }>).signal, w.obj);
+              if (sig !== null && sig !== undefined && sig !== '' && this.evalNum(sig as ValueExpr, w.obj, null) === code)
+                this.formBatch(w, this.groupOf(w.q, w.q.items[0].group));
+            }
+          }
+          break;
+        }
+        case 'batch': {
+          const disc = (this.text(step.discipline, obj) ?? 'FIFO') as QueueDiscipline;
+          const qattr = this.text(step.queueAttribute, obj);
+          const q = this.queueFor(obj, disc, qattr);
+          q.entries++;
+          const by = this.text(step.by, obj) === 'Atributo' ? this.text(step.attribute, obj) : undefined;
+          const keyV = qattr && ent ? ent.states[qattr] : 0;
+          const w: Waiting = { token, units: 0, since: this.now, key: typeof keyV === 'number' ? keyV : 0, group: by ? this.attrOf(ent, by) : 0 };
+          const waiter: Waiter = { obj, q, kind: 'batch', step };
+          const flexible = this.text(step.flexible, obj) === 'Sim';
+          if (flexible) {
+            const has = (v: ValueExpr | undefined) => {
+              const r = this.raw(v, obj);
+              return r !== null && r !== undefined && r !== '';
+            };
+            if (has(step.condition)) this.condWaiters.set(q, waiter);
+            if (has(step.signal)) this.signalWaiters.set(q, waiter);
+            if (has(step.maxTime) && this.groupOf(q, w.group).length === 0) {
+              const t = Math.max(0, this.evalNum(this.raw(step.maxTime, obj) as ValueExpr, obj, ent));
+              this.calendar.schedule(this.now + t, () => {
+                if (q.items.includes(w)) this.formBatch(waiter, this.groupOf(q, w.group));
+              });
+            }
+          }
+          const size = Math.max(1, Math.floor(this.evalNum(step.size, obj, ent)));
+          const same = this.groupOf(q, w.group);
+          if (same.length + 1 >= size) {
+            // a entidade que completa o lote não chega a ficar na fila
+            q.wait.record(0);
+            this.formBatch(waiter, [...same, w]);
+            return;
+          }
+          this.enqueue(q, w);
+          this.emit('queue', obj, ent);
+          return;
+        }
+        case 'match': {
+          const n = Math.max(1, Math.floor(this.evalNum(step.inputs, obj, ent)));
+          const k = Math.min(n, Math.max(1, Number(token.port) || 1));
+          const by = this.text(step.by, obj) === 'Atributo' ? this.text(step.attribute, obj) : undefined;
+          const qs = Array.from({ length: n }, (_, i) => this.queueFor(obj, 'FIFO', undefined, `_${i + 1}`));
+          const w: Waiting = { token, units: 0, since: this.now, key: 0, group: by ? this.attrOf(ent, by) : 0 };
+          qs[k - 1].entries++;
+          const found = qs.map((q, i) => (i === k - 1 ? w : by ? q.items.find((x) => x.group === w.group) : q.items[0]));
+          if (found.some((x) => !x)) {
+            this.enqueue(qs[k - 1], w);
+            this.emit('queue', obj, ent);
+            return;
+          }
+          qs[k - 1].wait.record(0);
+          found.forEach((x, i) => this.unqueue(qs[i], x!));
+          if (this.text(step.group, obj) === 'Sim') {
+            const permanent = this.text(step.groupKind, obj) === 'Permanente';
+            this.joinInto(obj, found[0]!.token, found.slice(1).map((x) => x!.token), permanent);
+            this.sendOut(found[0]!.token.entity!, obj, '1', found[0]!.token);
+          } else found.forEach((x, i) => this.sendOut(x!.token.entity!, obj, String(i + 1), x!.token));
+          return;
+        }
+        case 'separate': {
+          if (!ent) break;
+          const mode = this.text(step.mode, obj) ?? 'Desfazer';
+          if (mode === 'Duplicar') {
+            token.frames.push({ steps: [{ step: 'transfer', port: 'Original' }], i: 0 });
+            const n = Math.max(0, Math.floor(this.evalNum(step.copies ?? 1, obj, ent)));
+            for (let i = 0; i < n; i++) {
+              const copy: Entity = { id: this.nextEntityId++, createdAt: ent.createdAt, type: ent.type, states: { ...ent.states } };
+              obj.st.created++;
+              this.wip.add(1, this.now);
+              const ts = this.typeStat(copy.type);
+              ts.created++;
+              ts.wip.add(1, this.now);
+              this.emit('create', obj, copy);
+              this.sendOut(copy, obj, 'Copias');
+            }
+          } else {
+            token.frames.push({ steps: [{ step: 'transfer', port: 'out' }], i: 0 });
+            const members = ent.batch?.pop() ?? [];
+            if (ent.batch && !ent.batch.length) delete ent.batch;
+            for (const m of members) {
+              this.emit('create', obj, m);
+              this.sendOut(m, obj, 'out');
+            }
+          }
+          break;
+        }
         default:
           throw new Error(`${obj.id}: passo desconhecido ${JSON.stringify(step)}`);
       }
@@ -812,6 +1041,7 @@ export class Simulation {
     this.trace?.({ time: this.now, kind: 'leave', object: obj.id, entity: token.entity.id, to: target.id, arrive: this.now + travel });
     const arrive = () => {
       token.obj = target;
+      token.port = link.toPort;
       token.frames = [{ steps: target.type.processes.OnEntered ?? [], i: 0 }];
       target.st.entered++;
       this.emit('enter', target, token.entity);
@@ -826,6 +1056,11 @@ export class Simulation {
     }
     arrive();
     return true;
+  }
+
+  private attrOf(ent: Entity | null, name: string): Value {
+    const v = ent?.states[name] ?? this.model.attributes?.[name];
+    return v === undefined ? 0 : v;
   }
 
   private pickLink(obj: ObjRuntime, port: string): Link {
@@ -845,4 +1080,8 @@ export class Simulation {
 /** Corre uma réplica (atalho). */
 export function runReplication(model: Model, opts: ReplicationOptions): ReplicationResult {
   return new Simulation(model, opts).run(opts.length, opts.warmup ?? 0);
+}
+
+function truthy(v: Value): boolean {
+  return typeof v === 'string' ? v.length > 0 : v !== 0 && !Number.isNaN(v);
 }

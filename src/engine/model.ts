@@ -93,11 +93,43 @@ export type Step =
       else?: Step[];
     }
   | { step: 'execute'; process: TextRef }
-  | { step: 'tally'; name: string; value: ValueExpr };
+  | { step: 'tally'; name: string; value: ValueExpr }
+  /** Retém a entidade na fila do objeto até à condição, ao sinal ou ao fim do tempo máximo. */
+  | {
+      step: 'hold';
+      mode: TextRef;
+      condition?: ValueExpr;
+      signal?: ValueExpr;
+      maxTime?: ValueExpr;
+      /** Entidades a libertar de cada vez (modos condição e tempo). */
+      release?: ValueExpr;
+      discipline?: TextRef;
+      attribute?: TextRef;
+    }
+  /** Envia um sinal: liberta as entidades que esperam por este código (Reter e Juntar flexível). */
+  | { step: 'signal'; code: ValueExpr; limit?: ValueExpr }
+  /** Espera por uma entidade em cada entrada e deixa-as sair juntas (Sincronizar). */
+  | { step: 'match'; inputs: ValueExpr; by?: TextRef; attribute?: TextRef; group?: TextRef; groupKind?: TextRef }
+  /** Forma lotes (Juntar). */
+  | {
+      step: 'batch';
+      size: ValueExpr;
+      by?: TextRef;
+      attribute?: TextRef;
+      kind?: TextRef;
+      flexible?: TextRef;
+      condition?: ValueExpr;
+      signal?: ValueExpr;
+      maxTime?: ValueExpr;
+      discipline?: TextRef;
+      queueAttribute?: TextRef;
+    }
+  /** Desfaz um lote ou duplica a entidade (Separar). */
+  | { step: 'separate'; mode: TextRef; copies?: ValueExpr };
 
 export const STEP_KINDS = [
   'delay', 'seize', 'release', 'transfer', 'destroy', 'create', 'repeat', 'assign', 'decide', 'execute', 'tally',
-  'route', 'assignList', 'record',
+  'route', 'assignList', 'record', 'hold', 'signal', 'match', 'batch', 'separate',
 ] as const;
 
 export type PropertyKind =
@@ -148,7 +180,19 @@ export interface ObjectTypeDef {
   group?: 'fluxo' | 'objetos';
   shape?: 'box' | 'diamond';
   /** Saídas com nome. Sem isto, um tipo com transfer tem uma saída. "prop" junta os nomes dos ramos de uma propriedade. */
-  outputs?: { fixed?: string[]; fromProp?: string; extra?: string[] };
+  outputs?: OutputsSpec;
+  /** Entradas numeradas (1..N, com N dado por uma propriedade), como no Sincronizar. */
+  inputs?: { numbered: string };
+}
+
+export interface OutputsSpec {
+  fixed?: string[];
+  fromProp?: string;
+  extra?: string[];
+  /** Saídas 1..N, com N dado por esta propriedade. */
+  numbered?: string;
+  /** Saídas fixas quando uma propriedade tem um dado valor (tem prioridade). */
+  when?: { prop: string; map: Record<string, string[]> };
 }
 
 export interface ParameterDef {
@@ -185,6 +229,8 @@ export interface Link {
   to: string;
   /** Saída de origem, nos objetos com várias saídas (ex.: ramos do Decidir). */
   fromPort?: string;
+  /** Entrada de destino, nos objetos com entradas numeradas (ex.: Sincronizar). */
+  toPort?: string;
   /** Peso para escolher entre várias saídas (por omissão 1). */
   weight?: number;
   /** Tempo de deslocação ao longo da ligação (por omissão 0). */
@@ -222,6 +268,7 @@ export interface ResolvedType {
   group?: 'fluxo' | 'objetos';
   shape?: 'box' | 'diamond';
   outputs?: ObjectTypeDef['outputs'];
+  inputs?: ObjectTypeDef['inputs'];
   properties: Record<string, PropertyDef>;
   states: Record<string, number>;
   processes: Record<string, Step[]>;
@@ -250,6 +297,7 @@ export function resolveType(name: string, types: Map<string, ObjectTypeDef>, see
     group: def.group ?? base.group,
     shape: def.shape ?? base.shape,
     outputs: def.outputs ?? base.outputs,
+    inputs: def.inputs ?? base.inputs,
     properties: { ...base.properties, ...clone(def.properties ?? {}) },
     states: { ...base.states, ...(def.states ?? {}) },
     processes: { ...base.processes, ...clone(def.processes ?? {}) },
@@ -322,6 +370,12 @@ export function validateModel(model: Model, library: ObjectTypeDef[]): string[] 
     for (const l of out) {
       const port = l.fromPort ?? 'out';
       if (!ports.includes(port)) errors.push(`${obj.id}: a ligação para ${l.to} sai de uma saída que não existe (${port})`);
+    }
+    if (t.inputs) {
+      const ins = inputPorts(t, props);
+      const into = model.links.filter((l) => l.to === obj.id);
+      for (const l of into) if (!ins.includes(l.toPort ?? '1')) errors.push(`${obj.id}: a ligação de ${l.from} chega a uma entrada que não existe (${l.toPort})`);
+      for (const p of ins) if (!into.some((l) => (l.toPort ?? '1') === p)) errors.push(`${obj.id}: a entrada ${p} não está ligada`);
     }
     if (t.group === 'fluxo') {
       for (const port of ports) {
@@ -439,6 +493,9 @@ export function instanceProps(t: ResolvedType, obj: ObjectInstance): Record<stri
 /** Nomes das saídas de um objeto. Um objeto com uma só saída usa o nome "out". */
 export function outputPorts(t: ResolvedType, props: Record<string, PropValue>): string[] {
   if (t.outputs) {
+    const w = t.outputs.when;
+    if (w && w.map[String(props[w.prop])]) return [...w.map[String(props[w.prop])]];
+    if (t.outputs.numbered) return numbered(props[t.outputs.numbered]);
     const fromProp = t.outputs.fromProp && Array.isArray(props[t.outputs.fromProp]) ? (props[t.outputs.fromProp] as Branch[]).map((b) => b.name) : [];
     return [...(t.outputs.fixed ?? []), ...fromProp, ...(t.outputs.extra ?? [])];
   }
@@ -448,6 +505,17 @@ export function outputPorts(t: ResolvedType, props: Record<string, PropValue>): 
 /** Um tipo recebe entidades se tiver o processo OnEntered. */
 export function hasInput(t: ResolvedType): boolean {
   return !!t.processes.OnEntered;
+}
+
+/** Nomes das entradas: "in", ou 1..N nos objetos com entradas numeradas. */
+export function inputPorts(t: ResolvedType, props: Record<string, PropValue>): string[] {
+  if (!hasInput(t)) return [];
+  return t.inputs ? numbered(props[t.inputs.numbered]) : ['in'];
+}
+
+function numbered(v: PropValue | undefined): string[] {
+  const n = Math.max(1, Math.min(20, Math.floor(Number(v)) || 1));
+  return Array.from({ length: n }, (_, i) => String(i + 1));
 }
 
 export interface KnownNames {
@@ -468,6 +536,11 @@ export function knownNames(model: Model): KnownNames {
     for (const v of Object.values(o.properties ?? {}))
       if (Array.isArray(v)) for (const a of v as Assignment[]) if (a && typeof a.target === 'string' && a.target) values.add(a.target);
   const queues = new Set(model.objects.map((o) => `Fila_${o.id}`));
+  // filas das entradas numeradas (Sincronizar): Fila_<objeto>_<n>
+  for (const o of model.objects) {
+    const n = Number(o.properties?.Entradas ?? (o.type === 'Sincronizar' ? 2 : 0));
+    for (let i = 1; i <= n; i++) queues.add(`Fila_${o.id}_${i}`);
+  }
   const resources = new Set([...Object.keys(model.resources ?? {}), ...model.objects.map((o) => o.id)]);
   return { values, queues, resources, variables: new Set(Object.keys(model.variables ?? {})) };
 }

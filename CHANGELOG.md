@@ -3,6 +3,18 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.0.7 · 2026-12-18
+
+Blocos de espera, sinais, sincronização e lotes.
+
+- Reter: retém as entidades na fila do bloco até a condição ser verdadeira (testada depois de cada acontecimento, com os atributos da primeira da fila), até chegar o sinal com o seu código, ou até passar o tempo máximo de espera de cada uma. Nos modos condição e tempo pode libertar várias de cada vez.
+- Sinal: liberta as entidades à espera desse código nos blocos Reter e forma os lotes dos Juntar flexíveis com esse sinal. A entidade que envia o sinal segue primeiro; há um máximo opcional por bloco.
+- Sincronizar: 2 a 5 entradas numeradas no bloco, filas Fila_<bloco>_1, _2…; quaisquer entidades ou com o mesmo valor de um atributo; sem grupo cada uma sai pela saída da sua entrada, com grupo saem juntas pela saída 1 (temporário ou permanente).
+- Juntar: lotes por tamanho, de quaisquer entidades ou por atributo, temporários ou permanentes; flexível por condição, sinal ou tempo máximo desde a primeira entidade do lote.
+- Separar: desfaz o último lote ou grupo (a entidade que o leva sai primeiro) ou duplica a entidade, com saídas Original e Cópias. Um lote temporário que chega ao Eliminar leva as suas entidades com ele.
+- Editor: entradas numeradas no bloco (a ligação vai para a entrada onde se larga), saídas que mudam com as propriedades (Separar, Sincronizar), e ligações que acompanham.
+- Exemplo novo: Montagem e expedição (Sincronizar, Decidir, Juntar flexível por sinal, Sinal e Separar).
+
 ## v0.0.6 · 2026-12-18
 
 Blocos lógicos do fluxo do processo e interface alinhados com os documentos do projeto.

@@ -185,4 +185,56 @@ export const CALLCENTER_MODEL: Model = {
   ],
 };
 
-export const EXAMPLE_MODELS: Model[] = [BANK_MODEL, WORKSHOP_MODEL, CALLCENTER_MODEL, MMC_MODEL, LINE2_MODEL];
+/** Montagem e expedição: Sincronizar, Juntar flexível por sinal, Sinal e Separar. */
+export const ASSEMBLY_MODEL: Model = {
+  format: MODEL_FORMAT,
+  formatVersion: MODEL_FORMAT_VERSION,
+  name: 'Montagem e expedição',
+  description:
+    'Cada kit junta uma peça e uma caixa; o armazém só guarda 5 caixas e devolve as restantes. Os kits montados esperam pelo camião, que chega a cada 15 min e leva tudo o que lá estiver (até 20). No destino, o lote é desfeito.',
+  timeUnit: 'min',
+  parameters: { IntervaloCamiao: { default: 15, min: 5, max: 30, description: 'Tempo entre camiões.' } },
+  resources: { Montador: { capacity: 1 } },
+  objects: [
+    { id: 'Pecas', type: 'Criar', properties: { TipoEntidade: 'Peca', Intervalo: 'EXPO(1)' }, position: { x: 0, y: -40 } },
+    { id: 'Caixas', type: 'Criar', properties: { TipoEntidade: 'Caixa', Intervalo: 'EXPO(0.7)' }, position: { x: -190, y: 110 } },
+    {
+      id: 'Armazem',
+      type: 'Decidir',
+      properties: { Modo: 'Condicao', Ramos: [{ name: 'TemLugar', value: 'NEF(Fila_Kit_2) < 5' }] },
+      position: { x: 0, y: 110 },
+    },
+    { id: 'Devolvidas', type: 'Eliminar', position: { x: 0, y: 230 } },
+    { id: 'Kit', type: 'Sincronizar', properties: { Agrupar: 'Sim' }, position: { x: 190, y: 0 } },
+    { id: 'Montagem', type: 'Processo', properties: { Recurso: 'Montador', Duracao: 'TRIA(0.5, 0.7, 0.9)' }, position: { x: 370, y: 0 } },
+    {
+      id: 'Carga',
+      type: 'Juntar',
+      properties: { Tamanho: 20, Flexivel: 'Sim', CodigoSinal: 1 },
+      position: { x: 550, y: 0 },
+    },
+    { id: 'Transporte', type: 'Esperar', properties: { Duracao: 'UNIF(4, 6)' }, position: { x: 730, y: 0 } },
+    { id: 'Descarga', type: 'Separar', position: { x: 910, y: 0 } },
+    { id: 'TempoTotal', type: 'Registar', properties: { Nome: 'TempoKit', Tipo: 'Intervalo' }, position: { x: 1090, y: 0 } },
+    { id: 'Entregues', type: 'Eliminar', position: { x: 1270, y: 0 } },
+    { id: 'Camiao', type: 'Criar', properties: { TipoEntidade: 'Camiao', Intervalo: 'IntervaloCamiao', PrimeiraChegada: 'IntervaloCamiao' }, position: { x: 370, y: 150 } },
+    { id: 'Chegou', type: 'Sinal', properties: { CodigoSinal: 1 }, position: { x: 550, y: 150 } },
+    { id: 'Parte', type: 'Eliminar', position: { x: 730, y: 150 } },
+  ],
+  links: [
+    { from: 'Pecas', to: 'Kit', toPort: '1' },
+    { from: 'Caixas', to: 'Armazem' },
+    { from: 'Armazem', fromPort: 'TemLugar', to: 'Kit', toPort: '2' },
+    { from: 'Armazem', fromPort: 'Senao', to: 'Devolvidas' },
+    { from: 'Kit', fromPort: '1', to: 'Montagem' },
+    { from: 'Montagem', to: 'Carga' },
+    { from: 'Carga', to: 'Transporte' },
+    { from: 'Transporte', to: 'Descarga' },
+    { from: 'Descarga', to: 'TempoTotal' },
+    { from: 'TempoTotal', to: 'Entregues' },
+    { from: 'Camiao', to: 'Chegou' },
+    { from: 'Chegou', to: 'Parte' },
+  ],
+};
+
+export const EXAMPLE_MODELS: Model[] = [BANK_MODEL, WORKSHOP_MODEL, CALLCENTER_MODEL, ASSEMBLY_MODEL, MMC_MODEL, LINE2_MODEL];

@@ -83,6 +83,7 @@ export class Animator {
         }
         break;
       case 'destroy':
+      case 'join':
         this.entities.delete(e.entity);
         break;
     }

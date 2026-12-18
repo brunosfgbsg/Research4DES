@@ -6,6 +6,7 @@ import {
   BASE_LIBRARY,
   copyType,
   hasInput,
+  inputPorts,
   instanceProps,
   MODEL_FORMAT,
   outputPorts,
@@ -42,12 +43,16 @@ export function ports(model: Model, typeName: string): { input: boolean; output:
 }
 
 /** Entrada e nomes das saídas de um objeto concreto (o Decidir tem uma saída por ramo). */
-export function objectPorts(model: Model, id: string): { input: boolean; outputs: string[] } {
+export function objectPorts(model: Model, id: string): { input: boolean; inputs: string[]; outputs: string[] } {
   const obj = model.objects.find((o) => o.id === id);
-  if (!obj) return { input: false, outputs: [] };
+  if (!obj) return { input: false, inputs: [], outputs: [] };
   const t = getType(model, obj.type);
-  return { input: hasInput(t), outputs: outputPorts(t, instanceProps(t, obj)) };
+  const props = instanceProps(t, obj);
+  return { input: hasInput(t), inputs: inputPorts(t, props), outputs: outputPorts(t, props) };
 }
+
+/** Uma saída guarda o nome no link quando não é a saída única "out". */
+const keepPort = (outputs: string[], port: string) => outputs.length > 1 || port !== 'out';
 
 const ID_RE = /^[\p{L}_][\p{L}\p{N}_]*$/u;
 
@@ -117,22 +122,31 @@ export function moveObject(model: Model, id: string, x: number, y: number): void
  * Liga duas saídas. Nos blocos do fluxo do processo cada saída tem uma só ligação:
  * ligar uma saída já ligada substitui a ligação anterior.
  */
-export function addLink(model: Model, from: string, to: string, fromPort?: string): string | null {
+export function addLink(model: Model, from: string, to: string, fromPort?: string, toPort?: string): string | null {
   if (from === to) return 'Um objeto não pode ligar a si próprio.';
   const a = model.objects.find((o) => o.id === from);
   const b = model.objects.find((o) => o.id === to);
   if (!a || !b) return 'Objeto inexistente.';
   const pa = objectPorts(model, from);
   if (!pa.outputs.length) return `${from} não tem saída.`;
-  if (!objectPorts(model, to).input) return `${to} não recebe entidades.`;
+  const pb = objectPorts(model, to);
+  if (!pb.input) return `${to} não recebe entidades.`;
+  // entradas numeradas: a indicada, senão a primeira livre
+  let inPort: string | undefined;
+  if (pb.inputs.length > 1 || pb.inputs[0] !== 'in') {
+    inPort = toPort && pb.inputs.includes(toPort) ? toPort : (pb.inputs.find((p) => !model.links.some((l) => l.to === to && (l.toPort ?? '1') === p)) ?? pb.inputs[0]);
+  }
   const single = getType(model, a.type).group === 'fluxo';
   const used = (p: string) => model.links.some((l) => l.from === from && (l.fromPort ?? pa.outputs[0]) === p);
   const port = fromPort ?? (single ? (pa.outputs.find((p) => !used(p)) ?? pa.outputs[0]) : pa.outputs[0]);
   if (!pa.outputs.includes(port)) return `${from} não tem a saída ${port}.`;
   const samePort = (l: { from: string; fromPort?: string }) => l.from === from && (l.fromPort ?? pa.outputs[0]) === port;
-  if (model.links.some((l) => samePort(l) && l.to === to)) return 'Essa ligação já existe.';
+  if (model.links.some((l) => samePort(l) && l.to === to && (l.toPort ?? undefined) === inPort)) return 'Essa ligação já existe.';
   if (single) model.links = model.links.filter((l) => !samePort(l));
-  model.links.push(pa.outputs.length > 1 ? { from, fromPort: port, to } : { from, to });
+  const link: Model['links'][number] = { from, to };
+  if (keepPort(pa.outputs, port)) link.fromPort = port;
+  if (inPort) link.toPort = inPort;
+  model.links.push(link);
   return null;
 }
 
@@ -154,7 +168,10 @@ export function setProperty(model: Model, id: string, prop: string, value: PropV
   else props[prop] = value;
   obj.properties = Object.keys(props).length ? props : undefined;
   if (!obj.properties) delete obj.properties;
-  const after = objectPorts(model, id).outputs;
+  const ports = objectPorts(model, id);
+  // entradas que deixaram de existir perdem a ligação
+  if (ports.inputs.length && ports.inputs[0] !== 'in') model.links = model.links.filter((l) => l.to !== id || ports.inputs.includes(l.toPort ?? '1'));
+  const after = ports.outputs;
   if (before.join('|') === after.join('|')) return;
   const rename = new Map<string, string>();
   if (before.length === after.length) before.forEach((p, i) => rename.set(p, after[i]));
@@ -163,7 +180,7 @@ export function setProperty(model: Model, id: string, prop: string, value: PropV
     const p = l.fromPort ?? before[0];
     const np = after.includes(p) ? p : rename.get(p);
     if (!np) return false;
-    if (after.length > 1) l.fromPort = np;
+    if (keepPort(after, np)) l.fromPort = np;
     else delete l.fromPort;
     return true;
   });

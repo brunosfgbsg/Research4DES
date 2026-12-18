@@ -37,6 +37,11 @@ const STEP_LABELS: Record<Step['step'], string> = {
   route: 'Encaminhar por ramos (route)',
   assignList: 'Fazer atribuições (assignList)',
   record: 'Registar (record)',
+  hold: 'Reter (hold)',
+  signal: 'Enviar sinal (signal)',
+  match: 'Sincronizar (match)',
+  batch: 'Juntar em lote (batch)',
+  separate: 'Separar (separate)',
 };
 
 const NEW_STEP: Record<Step['step'], () => Step> = {
@@ -54,6 +59,11 @@ const NEW_STEP: Record<Step['step'], () => Step> = {
   route: () => ({ step: 'route', mode: 'Probabilidade', branches: { prop: 'Ramos' } }),
   assignList: () => ({ step: 'assignList', from: { prop: 'Atribuicoes' } }),
   record: () => ({ step: 'record', name: 'MinhaEstatistica', kind: 'Contagem' }),
+  hold: () => ({ step: 'hold', mode: 'Tempo', maxTime: 1 }),
+  signal: () => ({ step: 'signal', code: 1 }),
+  match: () => ({ step: 'match', inputs: 2 }),
+  batch: () => ({ step: 'batch', size: 2 }),
+  separate: () => ({ step: 'separate', mode: 'Desfazer' }),
 };
 
 const VAR_LABELS: Record<string, string> = {
@@ -449,6 +459,18 @@ function stepCard(steps: Step[], i: number, ctx: Ctx): HTMLElement {
       }
       nested('then', 'Se sim');
       nested('else', 'Se não');
+      break;
+    }
+    case 'hold':
+    case 'signal':
+    case 'match':
+    case 'batch':
+    case 'separate': {
+      const info = document.createElement('p');
+      info.className = 'muted small';
+      const props = JSON.stringify(st).match(/"prop":"([^"]+)"/g)?.map((x) => x.slice(8, -1)) ?? [];
+      info.textContent = props.length ? `Usa as propriedades ${props.join(', ')}.` : 'Configurado no próprio passo.';
+      body.append(info);
       break;
     }
     case 'route':

@@ -30,6 +30,11 @@ const SHAPE_OF: Record<string, string> = {
   Decidir: 'Decide',
   Atribuir: 'Data',
   Registar: 'Data',
+  Sinal: 'Data',
+  Reter: 'Decide',
+  Sincronizar: 'Server',
+  Juntar: 'Server',
+  Separar: 'Server',
 };
 
 export interface View3D {

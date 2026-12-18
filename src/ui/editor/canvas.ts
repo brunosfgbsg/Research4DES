@@ -21,6 +21,11 @@ const TYPE_COLORS: Record<string, string> = {
   Decidir: 'var(--c-decide)',
   Atribuir: 'var(--c-data)',
   Registar: 'var(--c-data)',
+  Reter: 'var(--c-decide)',
+  Sinal: 'var(--c-decide)',
+  Sincronizar: 'var(--c-custom)',
+  Juntar: 'var(--c-custom)',
+  Separar: 'var(--c-custom)',
 };
 
 type Side = 'right' | 'top' | 'bottom';
@@ -108,19 +113,26 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
   }
 
   /** Geometria de um objeto: forma e saídas. */
-  function geometry(id: string): { shape?: string; outputs: string[]; anchors: Anchor[]; input: boolean } {
+  function geometry(id: string): { shape?: string; outputs: string[]; anchors: Anchor[]; input: boolean; inputs: string[] } {
     const m = store.model;
     const o = m.objects.find((x) => x.id === id);
     try {
       const t = getType(m, o!.type);
       const p = objectPorts(m, id);
-      return { shape: t.shape, outputs: p.outputs, anchors: outputAnchors(t.shape, p.outputs), input: p.input };
+      return { shape: t.shape, outputs: p.outputs, anchors: outputAnchors(t.shape, p.outputs), input: p.input, inputs: p.inputs };
     } catch {
-      return { outputs: [], anchors: [], input: false };
+      return { outputs: [], anchors: [], input: false, inputs: [] };
     }
   }
 
-  const portLabel = (p: string) => (p === 'Senao' ? 'Senão' : p);
+  /** Altura (em relação ao topo do bloco) de cada entrada. */
+  const inputY = (inputs: string[], port: string | undefined) => {
+    if (inputs.length <= 1) return NODE_H / 2;
+    const k = Math.max(0, inputs.indexOf(port ?? '1'));
+    return (NODE_H * (k + 1)) / (inputs.length + 1);
+  };
+
+  const portLabel = (p: string) => (p === 'Senao' ? 'Senão' : p === 'Copias' ? 'Cópias' : p);
 
   function render(): void {
     const m = store.model;
@@ -139,7 +151,9 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
       const an = ga?.anchors[k] ?? { x: NODE_W, y: NODE_H / 2, side: 'right' as Side };
       const x1 = a.x - NODE_W / 2 + an.x;
       const y1 = a.y - NODE_H / 2 + an.y;
-      const d = linkPath(x1, y1, b.x - NODE_W / 2, b.y, an.side);
+      const gb = geos.get(l.to);
+      const y2 = b.y - NODE_H / 2 + inputY(gb?.inputs ?? [], l.toPort);
+      const d = linkPath(x1, y1, b.x - NODE_W / 2, y2, an.side);
       const selected = sel?.kind === 'link' && sel.index === i;
       const g = svg('g', { class: `link-g${selected ? ' selected' : ''}` });
       const hit = svg('path', { d, class: 'link-hit' });
@@ -204,7 +218,16 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
         type.textContent = `${icon} ${label}`.trim();
         g.append(rect, band, name, type);
       }
-      if (geo.input) g.append(svg('circle', { cx: 0, cy: NODE_H / 2, r: 5, class: 'port in' }));
+      if (geo.inputs.length > 1 || (geo.inputs[0] && geo.inputs[0] !== 'in')) {
+        for (const ip of geo.inputs) {
+          const cy = inputY(geo.inputs, ip);
+          const c = svg('circle', { cx: 0, cy, r: 5, class: 'port in numbered' });
+          c.dataset.port = ip;
+          const lab = svg('text', { x: 9, y: cy + 3.5, class: 'port-num' });
+          lab.textContent = ip;
+          g.append(c, lab);
+        }
+      } else if (geo.input) g.append(svg('circle', { cx: 0, cy: NODE_H / 2, r: 5, class: 'port in' }));
       const linked = new Set(m.links.filter((l) => l.from === o.id).map((l) => l.fromPort ?? geo.outputs[0]));
       geo.outputs.forEach((port, k) => {
         const an = geo.anchors[k];
@@ -269,10 +292,19 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       tempLink.style.display = 'none';
-      const target = (document.elementFromPoint(ev.clientX, ev.clientY) as Element | null)?.closest<SVGGElement>('g.node');
+      const hitEl = document.elementFromPoint(ev.clientX, ev.clientY) as Element | null;
+      const target = hitEl?.closest<SVGGElement>('g.node');
       const to = target?.dataset.id;
       if (!to || to === from) return;
-      const err = store.edit((m) => addLink(m, from, to, port));
+      // entrada numerada: a do círculo largado, ou a mais próxima da altura do rato
+      let toPort = (hitEl as SVGElement | null)?.dataset?.port;
+      const gt = geometry(to);
+      if (!toPort && gt.inputs.length > 1) {
+        const w = toWorld(ev.clientX, ev.clientY);
+        const top = pos(to).y - NODE_H / 2;
+        toPort = gt.inputs.reduce((best, p) => (Math.abs(top + inputY(gt.inputs, p) - w.y) < Math.abs(top + inputY(gt.inputs, best) - w.y) ? p : best), gt.inputs[0]);
+      }
+      const err = store.edit((m) => addLink(m, from, to, port, toPort));
       if (err) onMessage(err, true);
     };
     onMove(e);

@@ -321,3 +321,4 @@ input.is-param { color: var(--accent); font-weight: 600; }
 .data-row input { min-width: 0; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-size: 13.5px; }
 .data-used { grid-column: 1 / -1; margin-top: -4px; }
 .params-panel h3 { margin-top: 18px; }
+.port-num { font-size: 9.5px; fill: var(--muted); font-weight: 600; pointer-events: none; }

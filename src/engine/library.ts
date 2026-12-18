@@ -110,6 +110,125 @@ export const FLOW_BLOCKS: ObjectTypeDef[] = [
     processes: { OnEntered: [{ step: 'route', mode: { prop: 'Modo' }, branches: { prop: 'Ramos' } }] },
   },
   {
+    name: 'Reter',
+    label: 'Reter',
+    icon: '✋',
+    group: 'fluxo',
+    description: 'Retém as entidades na fila do bloco até a condição ser verdadeira, chegar o sinal ou passar o tempo máximo.',
+    properties: {
+      Modo: { default: 'Condicao', kind: 'choice', label: 'Esperar por', choices: [
+        { value: 'Condicao', label: 'Condição' },
+        { value: 'Sinal', label: 'Sinal' },
+        { value: 'Tempo', label: 'Tempo máximo de espera' },
+      ] },
+      Condicao: { default: 'TNOW >= 10', kind: 'expression', label: 'Deixar passar quando', showIf: { prop: 'Modo', in: ['Condicao'] },
+        description: 'Expressão lógica, testada depois de cada acontecimento com os atributos da primeira entidade da fila.' },
+      CodigoSinal: { default: 1, kind: 'expression', label: 'Código do sinal', showIf: { prop: 'Modo', in: ['Sinal'] },
+        description: 'Avaliado à chegada; pode usar atributos da entidade.' },
+      TempoMaximo: { default: 'EXPO(1)', kind: 'expression', label: 'Tempo máximo de espera', showIf: { prop: 'Modo', in: ['Tempo'] } },
+      Libertar: { default: 1, kind: 'expression', label: 'Entidades a libertar', showIf: { prop: 'Modo', in: ['Condicao', 'Tempo'] } },
+      ...queueProps(),
+    },
+    processes: {
+      OnEntered: [
+        { step: 'hold', mode: { prop: 'Modo' }, condition: { prop: 'Condicao' }, signal: { prop: 'CodigoSinal' }, maxTime: { prop: 'TempoMaximo' },
+          release: { prop: 'Libertar' }, discipline: { prop: 'Disciplina' }, attribute: { prop: 'AtributoFila' } },
+        { step: 'transfer' },
+      ],
+    },
+  },
+  {
+    name: 'Sinal',
+    label: 'Sinal',
+    icon: '📣',
+    group: 'fluxo',
+    description: 'Envia um sinal que liberta as entidades à espera desse código (Reter em modo sinal e Juntar flexível). A entidade segue logo.',
+    properties: {
+      CodigoSinal: { default: 1, kind: 'expression', label: 'Código do sinal' },
+      MaximoLibertar: { default: null, kind: 'expression', label: 'Máximo a libertar por bloco', description: 'Vazio = todas.' },
+    },
+    processes: { OnEntered: [{ step: 'signal', code: { prop: 'CodigoSinal' }, limit: { prop: 'MaximoLibertar' } }, { step: 'transfer' }] },
+  },
+  {
+    name: 'Sincronizar',
+    label: 'Sincronizar',
+    icon: '🔗',
+    group: 'fluxo',
+    description: 'Espera por uma entidade em cada entrada e deixa-as sair ao mesmo tempo.',
+    inputs: { numbered: 'Entradas' },
+    outputs: { numbered: 'Entradas', when: { prop: 'Agrupar', map: { Sim: ['1'] } } },
+    properties: {
+      Entradas: { default: '2', kind: 'choice', label: 'Número de entradas', choices: ['2', '3', '4', '5'].map((v) => ({ value: v, label: v })) },
+      Modo: { default: 'Quaisquer', kind: 'choice', label: 'Sincronizar', choices: [
+        { value: 'Quaisquer', label: 'Quaisquer entidades' },
+        { value: 'Atributo', label: 'Com o mesmo valor de um atributo' },
+      ] },
+      Atributo: { default: '', kind: 'text', label: 'Atributo', showIf: { prop: 'Modo', in: ['Atributo'] } },
+      Agrupar: { default: 'Nao', kind: 'choice', label: 'Juntar num grupo', choices: [
+        { value: 'Nao', label: 'Não: cada uma sai pela saída da sua entrada' },
+        { value: 'Sim', label: 'Sim: saem juntas pela saída 1' },
+      ] },
+      TipoGrupo: { default: 'Temporario', kind: 'choice', label: 'Tipo de grupo', showIf: { prop: 'Agrupar', in: ['Sim'] }, choices: [
+        { value: 'Temporario', label: 'Temporário (o Separar devolve-as)' },
+        { value: 'Permanente', label: 'Permanente (as outras saem do sistema)' },
+      ] },
+    },
+    processes: {
+      OnEntered: [{ step: 'match', inputs: { prop: 'Entradas' }, by: { prop: 'Modo' }, attribute: { prop: 'Atributo' }, group: { prop: 'Agrupar' }, groupKind: { prop: 'TipoGrupo' } }],
+    },
+  },
+  {
+    name: 'Juntar',
+    label: 'Juntar',
+    icon: '📦',
+    group: 'fluxo',
+    description: 'Forma lotes. O lote segue como uma só entidade: a primeira da fila leva as outras.',
+    properties: {
+      Tamanho: { default: 2, kind: 'expression', label: 'Tamanho do lote' },
+      Modo: { default: 'Quaisquer', kind: 'choice', label: 'Juntar', choices: [
+        { value: 'Quaisquer', label: 'Quaisquer entidades' },
+        { value: 'Atributo', label: 'Com o mesmo valor de um atributo' },
+      ] },
+      Atributo: { default: '', kind: 'text', label: 'Atributo', showIf: { prop: 'Modo', in: ['Atributo'] } },
+      TipoLote: { default: 'Temporario', kind: 'choice', label: 'Tipo de lote', choices: [
+        { value: 'Temporario', label: 'Temporário (o Separar devolve as entidades)' },
+        { value: 'Permanente', label: 'Permanente (as outras saem do sistema)' },
+      ] },
+      Flexivel: { default: 'Nao', kind: 'choice', label: 'Flexível', choices: [
+        { value: 'Nao', label: 'Não: espera pelo lote completo' },
+        { value: 'Sim', label: 'Sim: forma o lote mais cedo' },
+      ] },
+      Condicao: { default: null, kind: 'expression', label: 'Condição', showIf: { prop: 'Flexivel', in: ['Sim'] }, description: 'Vazio = não se usa.' },
+      CodigoSinal: { default: null, kind: 'expression', label: 'Sinal', showIf: { prop: 'Flexivel', in: ['Sim'] }, description: 'Vazio = não se usa.' },
+      TempoMaximo: { default: null, kind: 'expression', label: 'Tempo máximo de espera', showIf: { prop: 'Flexivel', in: ['Sim'] },
+        description: 'Desde a chegada da primeira entidade do lote. Vazio = não se usa.' },
+      ...queueProps(),
+    },
+    processes: {
+      OnEntered: [
+        { step: 'batch', size: { prop: 'Tamanho' }, by: { prop: 'Modo' }, attribute: { prop: 'Atributo' }, kind: { prop: 'TipoLote' }, flexible: { prop: 'Flexivel' },
+          condition: { prop: 'Condicao' }, signal: { prop: 'CodigoSinal' }, maxTime: { prop: 'TempoMaximo' }, discipline: { prop: 'Disciplina' }, queueAttribute: { prop: 'AtributoFila' } },
+        { step: 'transfer' },
+      ],
+    },
+  },
+  {
+    name: 'Separar',
+    label: 'Separar',
+    icon: '✂️',
+    group: 'fluxo',
+    description: 'Desfaz um lote ou cria cópias da entidade.',
+    outputs: { fixed: ['out'], when: { prop: 'Acao', map: { Duplicar: ['Original', 'Copias'] } } },
+    properties: {
+      Acao: { default: 'Desfazer', kind: 'choice', label: 'Ação', choices: [
+        { value: 'Desfazer', label: 'Desfazer o lote' },
+        { value: 'Duplicar', label: 'Duplicar a entidade' },
+      ] },
+      Copias: { default: 1, kind: 'expression', label: 'Número de cópias', showIf: { prop: 'Acao', in: ['Duplicar'] } },
+    },
+    processes: { OnEntered: [{ step: 'separate', mode: { prop: 'Acao' }, copies: { prop: 'Copias' } }] },
+  },
+  {
     name: 'Atribuir',
     label: 'Atribuir',
     icon: '=',
