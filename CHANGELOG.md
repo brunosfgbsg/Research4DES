@@ -3,6 +3,16 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.1.1 · 2026-12-18
+
+Terceira etapa da abordagem integrada: escolha do melhor cenário com garantia estatística.
+
+- Novo passo 5 na vista Cenários, "Escolher o melhor". Os finalistas são os cenários admissíveis cujo intervalo de confiança se sobrepõe ao do melhor (até um máximo configurável).
+- KN (Kim e Nelson): procedimento totalmente sequencial com zona de indiferença δ e confiança 1 − α; acrescenta réplicas uma a uma e elimina os finalistas claramente piores até sobrar um. Usa as variâncias das diferenças, por isso aproveita os números aleatórios comuns.
+- OCBA (Chen et al.): reparte um orçamento fixo de réplicas pelos finalistas mais renhidos e indica a probabilidade aproximada de a escolha estar certa.
+- As réplicas desta fase são novas e independentes das usadas para escolher os finalistas. Corre num Web Worker que pode ser interrompido; tabela dos finalistas (média, desvio-padrão, réplicas, réplica de eliminação) e botão para passar o cenário escolhido para os parâmetros do modelo.
+- As opções da escolha ficam guardadas na definição do estudo.
+
 ## v0.1.0 · 2026-12-18
 
 Segunda etapa da abordagem integrada: metamodelo e escolha sequencial dos cenários.

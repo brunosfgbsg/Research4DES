@@ -40,6 +40,8 @@ export interface StudyDef {
   seed?: number;
   /** Ciclo sequencial: cenários por iteração, máximo de cenários e tolerância relativa da melhoria esperada. */
   sequential?: { batch?: number; maxScenarios?: number; tolerance?: number };
+  /** Escolha do melhor: método, zona de indiferença δ, nível α, réplicas iniciais, orçamento (OCBA) e máximo de finalistas. */
+  selection?: { method?: 'KN' | 'OCBA'; delta?: number; alpha?: number; n0?: number; budget?: number; finalists?: number };
 }
 
 export type Point = Record<string, number>;

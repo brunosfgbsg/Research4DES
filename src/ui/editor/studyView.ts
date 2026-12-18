@@ -2,17 +2,19 @@
  * Vista Cenários: definição do problema, desenho em hipercubo latino e simulação dos cenários.
  */
 import type { EditorStore } from '../../app/editorStore';
-import { runSequentialInWorker, runStudyInWorker } from '../../app/runner';
+import { runSelectionInWorker, runSequentialInWorker, runStudyInWorker } from '../../app/runner';
 import {
   BASE_LIBRARY,
   defaultStudy,
   makeDesign,
   objectiveSurface,
+  pickFinalists,
   runReplication,
   validateModel,
   validateStudy,
   type Design,
   type IterationInfo,
+  type SelectionResult,
   type SequentialResult,
   type Model,
   type Point,
@@ -52,6 +54,8 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
   let seq: SequentialResult | null = null;
   let iters: IterationInfo[] = [];
   let initialCount = 0;
+  let sel: SelectionResult | null = null;
+  let selDelta = 0;
 
   const study = (): StudyDef => clone(store.model.study ?? defaultStudy(store.model));
   const save = (fn: (s: StudyDef) => string | void) => {
@@ -66,10 +70,17 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
     result = null;
     seq = null;
     iters = [];
+    sel = null;
     render();
   };
 
   function render(): void {
+    const sm = store.model.study?.selection?.method ?? 'KN';
+    const finals = result ? pickFinalists(study(), result.scenarios, store.model.study?.selection?.finalists ?? 5) : [];
+    const defDelta = (() => {
+      const b = result && result.best >= 0 ? result.scenarios[result.best].summary.mean : 0;
+      return Number((Math.abs(b) * 0.01 || 0.01).toPrecision(2));
+    })();
     if (!active) return;
     const m = store.model;
     const key = JSON.stringify([m.objects, m.links, m.parameters, m.resources]);
@@ -161,6 +172,23 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
           <span class="status seq-status">${result ? '' : 'Simule primeiro o desenho inicial (passo 3).'}</span></div>
         <div class="seq-out"></div>
       </section>
+
+      <section class="study-card wide">
+        <h3>5. Escolher o melhor com garantia estatística</h3>
+        <p class="muted small">Ficam como finalistas os cenários admissíveis cujo intervalo de confiança se sobrepõe ao do melhor. Depois simulam-se réplicas novas e independentes das anteriores (com números aleatórios comuns entre finalistas). <strong>KN</strong> (Kim e Nelson) acrescenta réplicas uma a uma e elimina os piores até sobrar um, garantindo com probabilidade 1 − α que o escolhido está a menos de δ do verdadeiro melhor. <strong>OCBA</strong> reparte um orçamento fixo de réplicas pelos cenários mais renhidos e indica a probabilidade aproximada de a escolha estar certa.</p>
+        <div class="param-grid">
+          <label><span>Método</span><select data-r="method"><option value="KN" ${sm === 'KN' ? 'selected' : ''}>KN (zona de indiferença)</option><option value="OCBA" ${sm === 'OCBA' ? 'selected' : ''}>OCBA (orçamento fixo)</option></select></label>
+          <label><span>Máximo de finalistas</span><input data-r="finalists" value="${s.selection?.finalists ?? 5}" inputmode="numeric"></label>
+          <label><span>Réplicas iniciais (n₀)</span><input data-r="n0" value="${s.selection?.n0 ?? 10}" inputmode="numeric"></label>
+          ${sm === 'KN'
+            ? `<label><span>Diferença irrelevante δ</span><input data-r="delta" value="${s.selection?.delta ?? defDelta}" inputmode="decimal"></label>
+               <label><span>Confiança 1 − α (%)</span><input data-r="alpha" value="${100 - (s.selection?.alpha ?? 0.05) * 100}" inputmode="decimal"></label>`
+            : `<label><span>Orçamento total de réplicas</span><input data-r="budget" value="${s.selection?.budget ?? 200}" inputmode="numeric"></label>`}
+        </div>
+        <div class="row-line"><button type="button" class="btn primary" data-s="select" ${!result || running || !finals.length ? 'disabled' : ''}>Escolher o melhor</button>
+          <span class="status sel-status">${!result ? 'Simule primeiro os cenários (passo 3 ou 4).' : finals.length ? `${finals.length} finalistas: ${finals.map((i) => esc(ptLabel(s, result!.scenarios[i].point))).join(' · ')}` : 'Nenhum cenário admissível.'}</span></div>
+        <div class="sel-out"></div>
+      </section>
       </div>`;
 
     bindDefinition();
@@ -174,9 +202,36 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
     el.querySelector('[data-s=run]')!.addEventListener('click', () => void simulate(s));
     el.querySelectorAll('[data-s=stop]').forEach((b) => b.addEventListener('click', () => running?.cancel()));
     el.querySelector('[data-s=seq]')!.addEventListener('click', () => void sequential(s));
+    el.querySelector('[data-s=select]')!.addEventListener('click', () => void select(s, finals, defDelta));
+    el.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-r]').forEach((inp) =>
+      inp.addEventListener('change', () => {
+        const keep = { result, design, seq, iters, initialCount, sel };
+        save((st) => {
+          const q = (st.selection ??= {});
+          const key = inp.dataset.r!;
+          if (key === 'method') {
+            q.method = inp.value as 'KN' | 'OCBA';
+            return;
+          }
+          const v = Number(inp.value.replace(',', '.'));
+          if (!Number.isFinite(v) || v <= 0) return 'Valor inválido.';
+          if (key === 'alpha') {
+            if (v <= 50 || v >= 100) return 'A confiança tem de estar entre 50 e 100%.';
+            q.alpha = (100 - v) / 100;
+          } else if (key === 'delta') q.delta = v;
+          else if (key === 'n0') {
+            if (v < 2) return 'São precisas pelo menos 2 réplicas iniciais.';
+            q.n0 = Math.round(v);
+          } else q[key as 'budget' | 'finalists'] = Math.max(key === 'finalists' ? 2 : 1, Math.round(v));
+        });
+        ({ result, design, seq, iters, initialCount, sel } = keep);
+        render();
+      }),
+    );
+    if (sel) renderSel(s);
     el.querySelectorAll<HTMLInputElement>('[data-q]').forEach((inp) =>
       inp.addEventListener('change', () => {
-        const keep = { result, design, seq, iters, initialCount };
+        const keep = { result, design, seq, iters, initialCount, sel };
         save((st) => {
           const v = Number(inp.value.replace(',', '.'));
           if (!Number.isFinite(v) || v <= 0) return 'Valor inválido.';
@@ -184,7 +239,7 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
           if (inp.dataset.q === 'tolerance') q.tolerance = v / 100;
           else q[inp.dataset.q as 'batch' | 'maxScenarios'] = Math.round(v);
         });
-        ({ result, design, seq, iters, initialCount } = keep);
+        ({ result, design, seq, iters, initialCount, sel } = keep);
         render();
       }),
     );
@@ -318,6 +373,7 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
       initialCount = result.scenarios.length;
       seq = null;
       iters = [];
+      sel = null;
       running = null;
       render();
       status()!.className = 'status ok study-status';
@@ -355,6 +411,7 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
       seq = await job.promise;
       iters = seq.iterations;
       result = seq;
+      sel = null;
       running = null;
       render();
       st()!.className = 'status ok seq-status';
@@ -365,6 +422,63 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
       st()!.className = 'status error seq-status';
       st()!.textContent = (e as Error).message;
     }
+  }
+
+  async function select(s: StudyDef, finals: number[], defDelta: number): Promise<void> {
+    if (!result || running || !finals.length) return;
+    const st = () => el.querySelector<HTMLElement>('.sel-status');
+    const method = s.selection?.method ?? 'KN';
+    const opts = { method, delta: s.selection?.delta ?? defDelta, alpha: s.selection?.alpha ?? 0.05, n0: s.selection?.n0 ?? 10, budget: s.selection?.budget ?? 200 };
+    selDelta = opts.delta;
+    const points = finals.map((i) => result!.scenarios[i].point);
+    const job = runSelectionInWorker(clone(store.model), s, points, opts, (d, t) => {
+      const x = st()?.querySelector('span');
+      if (x) x.textContent = method === 'KN' ? `Réplica ${d}: ${t} em competição…` : `${d} de ${t} réplicas…`;
+    });
+    running = job;
+    sel = null;
+    render();
+    st()!.innerHTML = '<span>A simular…</span> <button type="button" class="btn" data-s="stop3">Interromper</button>';
+    st()!.querySelector('[data-s=stop3]')!.addEventListener('click', () => job.cancel());
+    try {
+      sel = await job.promise;
+      running = null;
+      render();
+      st()!.className = 'status ok sel-status';
+      st()!.textContent = `${sel.totalReplications} réplicas em ${(sel.elapsedMs / 1000).toFixed(1)} s.`;
+    } catch (e) {
+      running = null;
+      render();
+      st()!.className = 'status error sel-status';
+      st()!.textContent = (e as Error).message;
+    }
+  }
+
+  function renderSel(s: StudyDef): void {
+    const out = el.querySelector<HTMLElement>('.sel-out');
+    if (!out || !sel) return;
+    const r = sel;
+    const b = r.systems[r.best];
+    const order = r.systems.map((_, i) => i).sort((a, c) => (a === r.best ? -1 : c === r.best ? 1 : (s.objective.sense === 'min' ? 1 : -1) * (r.systems[a].mean - r.systems[c].mean)));
+    const conf = r.method === 'KN'
+      ? `Com confiança de ${fmtNum(100 - (s.selection?.alpha ?? 0.05) * 100, 1)}%, este cenário está a menos de δ = ${fmtNum(selDelta, 3)} do melhor dos finalistas.`
+      : `Probabilidade aproximada de a escolha estar certa: ${fmtNum((r.pcs ?? 0) * 100, 1)}%.`;
+    out.innerHTML = `
+      <p class="best-line">Escolhido: <strong>${esc(ptLabel(s, b.point))}</strong>, objetivo ${fmtNum(b.mean, 3)} (${b.n} réplicas novas).</p>
+      <p class="muted small">${conf}</p>
+      <table class="results compact"><thead><tr><th>Finalista</th><th>Objetivo médio</th><th>Desvio-padrão</th><th>Réplicas</th>${r.method === 'KN' ? '<th>Resultado</th>' : ''}</tr></thead><tbody>
+        ${order.map((i) => {
+          const x = r.systems[i];
+          return `<tr class="${i === r.best ? 'best' : ''}"><td>${esc(ptLabel(s, x.point))}</td><td class="num">${fmtNum(x.mean, 3)}</td><td class="num">${fmtNum(x.std, 3)}</td><td class="num">${x.n}</td>${r.method === 'KN' ? `<td>${x.eliminatedAt !== undefined ? `eliminado na réplica ${x.eliminatedAt}` : i === r.best ? 'escolhido' : 'em competição (limite de réplicas)'}</td>` : ''}</tr>`;
+        }).join('')}
+      </tbody></table>
+      <div class="row-btns"><button type="button" class="btn small-btn" data-s="apply2">Usar o escolhido nos parâmetros do modelo</button></div>`;
+    out.querySelector('[data-s=apply2]')!.addEventListener('click', () => {
+      store.edit((m) => {
+        for (const [k, v] of Object.entries(b.point)) if (m.parameters?.[k]) m.parameters[k].default = v;
+      });
+      onMessage('Os parâmetros do modelo passaram a ter os valores do cenário escolhido.');
+    });
   }
 
   function renderSeq(s: StudyDef): void {
@@ -431,7 +545,7 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
     const best = r.best >= 0 ? r.scenarios[r.best] : null;
     out.innerHTML = `
       ${best ? `<p class="best-line">Melhor cenário simulado: <strong>${esc(ptLabel(s, best.point))}</strong>, objetivo ${fmtNum(best.summary.mean, 3)} ± ${fmtNum(best.summary.halfWidth, 3)}.</p>` : '<p class="status error">Nenhum cenário cumpre as restrições.</p>'}
-      <p class="muted small">${seq ? 'É o melhor cenário simulado (desenho inicial e ciclo sequencial).' : 'É o melhor entre os cenários do desenho, não necessariamente o ótimo. O ciclo sequencial (passo 4) procura melhor.'} A seleção do melhor com garantia estatística vem na próxima versão.</p>
+      <p class="muted small">${seq ? 'É o melhor cenário simulado (desenho inicial e ciclo sequencial).' : 'É o melhor entre os cenários do desenho, não necessariamente o ótimo. O ciclo sequencial (passo 4) procura melhor.'} Para escolher com garantia estatística, use o passo 5.</p>
       <div class="row-line small">Objetivo em função de <select data-ax="x">${names.map((n) => `<option ${n === axes.x ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
       ${scatter(r.scenarios.map((sc, i) => ({ x: sc.point[axes.x], y: sc.summary.mean, hw: sc.summary.halfWidth, best: i === r.best, tip: `Cenário ${i + 1}: ${ptLabel(s, sc.point)}\nObjetivo ${fmtNum(sc.summary.mean, 3)} ± ${fmtNum(sc.summary.halfWidth, 3)}${sc.feasible ? '' : ' (não admissível)'}` })), axes.x, 'objetivo')}
       <table class="results compact study-results"><thead><tr><th>#</th>${names.map((n) => `<th>${esc(n)}</th>`).join('')}<th>Objetivo</th><th>± IC 95%</th>${consStats.map((c) => `<th>${esc(c)}</th>`).join('')}<th>Admissível</th></tr></thead>

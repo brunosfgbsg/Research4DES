@@ -1,4 +1,4 @@
-import type { ExperimentConfig, ExperimentResult, IterationInfo, Model, Point, ScenarioResult, SequentialOptions, SequentialResult, StudyDef, StudyResult } from '../engine';
+import type { ExperimentConfig, ExperimentResult, IterationInfo, Model, Point, ScenarioResult, SequentialOptions, SelectionResult, SequentialResult, StudyDef, StudyResult } from '../engine';
 import type { WorkerRequest, WorkerResponse } from './engineWorker';
 
 function inWorker<T>(req: WorkerRequest, onProgress: (done: number, total: number, info?: IterationInfo) => void): { promise: Promise<T>; cancel: () => void } {
@@ -49,4 +49,15 @@ export function runSequentialInWorker(
   onIteration: (done: number, total: number, info?: IterationInfo) => void,
 ) {
   return inWorker<SequentialResult>({ kind: 'sequential', model, study, initial, options }, onIteration);
+}
+
+/** Escolha do melhor entre finalistas (KN ou OCBA) num Web Worker. */
+export function runSelectionInWorker(
+  model: Model,
+  study: StudyDef,
+  points: Point[],
+  opts: { method: 'KN' | 'OCBA'; delta: number; alpha: number; n0: number; budget: number },
+  onProgress: (done: number, total: number) => void,
+) {
+  return inWorker<SelectionResult>({ kind: 'select', model, study, points, ...opts }, onProgress);
 }

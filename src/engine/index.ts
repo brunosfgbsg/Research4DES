@@ -12,3 +12,4 @@ export * from './expressions';
 export * from './scenarios';
 export * from './kriging';
 export * from './sequential';
+export * from './selection';
