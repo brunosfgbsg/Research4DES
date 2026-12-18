@@ -70,6 +70,12 @@ export function openHelp(): void {
           '<strong>Scenarios</strong> is the integrated approach: you define the problem (parameters, objective and constraints) and the initial design, and the app generates the scenarios (Latin hypercube), searches for the best with stochastic kriging and expected improvement and picks the best with a statistical guarantee (KN or OCBA). The Analyse everything button does it all in one go.',
         )}</p>
       </details>
+      <details><summary>${tr('Números aleatórios', 'Random numbers')}</summary>
+        <p>${tr(
+          'Cada fonte de aleatoriedade tem o seu próprio stream de números aleatórios (gerador MRG32k3a): o tempo entre chegadas de cada Criar, o tempo de processamento de cada posto, cada Decidir, cada escolha de saída por peso e cada Atribuir com valores aleatórios. O stream é escolhido pelo nome do bloco e da fonte, por isso não muda quando se acrescentam ou apagam blocos. Cada réplica usa o seu substream. Assim, cenários diferentes usam os mesmos números em cada fonte e a comparação é justa (números aleatórios comuns).',
+          'Each source of randomness has its own random number stream (MRG32k3a generator): the time between arrivals of each Create, the processing time of each station, each Decide, each weighted output choice and each Assign with random values. The stream is chosen by the name of the block and of the source, so it does not change when blocks are added or deleted. Each replication uses its own substream. This way, different scenarios use the same numbers in each source and the comparison is fair (common random numbers).',
+        )}</p>
+      </details>
       <details><summary>Ler os resultados</summary>
         <p>Cada estatística é a média das réplicas, com o intervalo de confiança (± meia amplitude, t de Student). As estatísticas só contam a partir do fim do aquecimento.</p>
         <ul>

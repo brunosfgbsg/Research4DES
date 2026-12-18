@@ -3,6 +3,14 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.1.6 · 2026-12-18
+
+Um stream de números aleatórios por fonte de aleatoriedade.
+
+- Cada fonte de aleatoriedade tem agora, por omissão, o seu próprio stream do MRG32k3a: o tempo entre chegadas de cada Criar, o tempo de processamento de cada posto, o tamanho do lote, cada Decidir, cada escolha de saída por peso e cada Atribuir aleatório. Antes havia um stream por bloco, partilhado pelas várias fontes desse bloco.
+- O número do stream vem do nome do bloco e da fonte. Não muda quando se acrescentam, apagam ou reordenam blocos, nem com a ordem dos acontecimentos. Cada réplica usa o seu substream. Os cenários (Experiências, Cenários, KN/OCBA) ficam com números aleatórios comuns bem sincronizados e a comparação é mais justa.
+- Ajuda com uma secção sobre os números aleatórios.
+
 ## v0.1.5 · 2026-12-18
 
 Experiências tradicionais, análise automática dos cenários, Verificar fluxo animado e inglês.

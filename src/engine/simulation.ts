@@ -66,7 +66,7 @@ export interface ReplicationOptions {
   params?: Record<string, number>;
   /** Semente base (inteiro). Sem semente, usa a semente por omissão do MRG32k3a. */
   seed?: number;
-  /** Número da réplica (0, 1, 2, ...): escolhe o substream de cada objeto. */
+  /** Número da réplica (0, 1, 2, ...): escolhe o substream de cada fonte de aleatoriedade. */
   replication?: number;
   /** Duração da réplica, em unidades de tempo do modelo. */
   length: number;
@@ -148,7 +148,6 @@ interface ObjRuntime {
   type: ResolvedType;
   props: Record<string, PropValue>;
   states: Record<string, number>;
-  rng: RandomStream;
   links: Link[];
   ownResource?: ResRt;
   lastResource?: ResRt;
@@ -196,6 +195,31 @@ export class Simulation {
   /** Contexto das expressões: entidade e objeto do token em execução. */
   private currentEntity: Entity | null = null;
   private currentObj: ObjRuntime | null = null;
+  /** Fonte de aleatoriedade em uso (nome da propriedade, "Decidir", "Ligacoes"…). */
+  private currentSource = '';
+  private seedBase: number[] = [];
+  private rep = 0;
+  private streams = new Map<string, RandomStream>();
+
+  /**
+   * Stream de números aleatórios de uma fonte de aleatoriedade: cada propriedade de cada objeto
+   * (tempo entre chegadas, tempo de processamento, …), cada decisão e cada escolha de ligação tem o
+   * seu. O número do stream vem do nome (objeto/fonte), por isso não depende da ordem dos
+   * acontecimentos nem dos outros objetos; a réplica escolhe o substream. Assim, cenários diferentes
+   * usam os mesmos números em cada fonte (números aleatórios comuns sincronizados).
+   */
+  streamFor(objId: string, source: string): RandomStream {
+    const key = `${objId}/${source || 'Geral'}`;
+    let r = this.streams.get(key);
+    if (!r) {
+      r = RandomStream.create(this.seedBase, streamIndex(key), this.rep);
+      this.streams.set(key, r);
+    }
+    return r;
+  }
+  private stream(obj: ObjRuntime, source: string): RandomStream {
+    return this.streamFor(obj.id, source);
+  }
   private ctx: ExprContext;
   /** Blocos à espera de condição (testados depois de cada acontecimento) e de sinal. */
   private condWaiters = new Map<QueueRt, Waiter>();
@@ -221,7 +245,7 @@ export class Simulation {
       now: () => this.now,
       rng: () => {
         if (!this.currentObj) throw new Error('Número aleatório fora de um objeto');
-        return this.currentObj.rng;
+        return this.stream(this.currentObj, this.currentSource);
       },
       name: (id) => this.lookup(id),
       queueStat: (fn, q) => this.queueStat(fn, q),
@@ -229,17 +253,15 @@ export class Simulation {
     };
 
     const types = typeMap(model, library);
-    const base = seedState(opts.seed);
-    const rep = opts.replication ?? 0;
-    model.objects.forEach((inst, index) => {
+    this.seedBase = seedState(opts.seed);
+    this.rep = opts.replication ?? 0;
+    model.objects.forEach((inst) => {
       const type = resolveType(inst.type, types);
       this.objects.set(inst.id, {
         id: inst.id,
         type,
         props: instanceProps(type, inst),
         states: { ...type.states },
-        // Um stream por objeto; a réplica escolhe o substream (números aleatórios comuns).
-        rng: RandomStream.create(base, index, rep),
         links: model.links.filter((l) => l.from === inst.id),
         st: { timeInSystem: new Tally(), custom: new Map(), entered: 0, exited: 0, created: 0, destroyed: 0 },
       });
@@ -619,7 +641,7 @@ export class Simulation {
         if (k === 'dist') continue;
         spec[k] = Array.isArray(v) ? v.map((x) => this.evalNum(x as ValueExpr, obj, entity)) : this.evalNum(v as ValueExpr, obj, entity);
       }
-      return sample(spec as unknown as DistSpec, obj.rng);
+      return sample(spec as unknown as DistSpec, this.stream(obj, this.currentSource));
     }
     if (typeof e.param === 'string') {
       const v = this.params[e.param];
@@ -628,7 +650,13 @@ export class Simulation {
     }
     if (typeof e.prop === 'string') {
       if (!obj || !(e.prop in obj.props)) throw new Error(`${where}: propriedade desconhecida ${e.prop}`);
-      return this.evalValue(obj.props[e.prop] as ValueExpr, obj, entity);
+      const prevS = this.currentSource;
+      this.currentSource = e.prop;
+      try {
+        return this.evalValue(obj.props[e.prop] as ValueExpr, obj, entity);
+      } finally {
+        this.currentSource = prevS;
+      }
     }
     if (typeof e.state === 'string') {
       const v = obj?.states[e.state];
@@ -827,7 +855,7 @@ export class Simulation {
               }
             }
           } else {
-            const u = obj.rng.next();
+            const u = this.stream(obj, 'Decidir').next();
             let acc = 0;
             for (const b of branches) {
               acc += this.evalNum(b.value, obj, ent);
@@ -843,7 +871,14 @@ export class Simulation {
         case 'assignList': {
           const list = (obj.props[step.from.prop] as Assignment[] | undefined) ?? [];
           for (const a of list) {
-            const v = this.evalValue(a.value, obj, ent);
+            const prevS = this.currentSource;
+            this.currentSource = `Atribuir_${a.target}`;
+            let v: Value;
+            try {
+              v = this.evalValue(a.value, obj, ent);
+            } finally {
+              this.currentSource = prevS;
+            }
             if (a.target in this.vars) this.vars[a.target] = v;
             else if (ent) ent.states[a.target] = v;
             else this.vars[a.target] = v;
@@ -915,7 +950,7 @@ export class Simulation {
             }
           } else {
             const p = step.probability === undefined ? 0.5 : this.evalNum(step.probability, obj, ent);
-            yes = obj.rng.next() < p;
+            yes = this.stream(obj, 'Decisao').next() < p;
           }
           const branch = yes ? step.then : step.else;
           if (branch && branch.length) token.frames.push({ steps: branch, i: 0 });
@@ -1111,7 +1146,7 @@ export class Simulation {
     if (links.length === 0) throw new Error(`${obj.id}: a saída ${port === 'out' ? '' : `"${port}" `}não tem ligação`);
     if (links.length === 1) return links[0];
     const total = links.reduce((s, l) => s + (l.weight ?? 1), 0);
-    let u = obj.rng.next() * total;
+    let u = this.stream(obj, `Ligacoes_${port}`).next() * total;
     for (const l of links) {
       u -= l.weight ?? 1;
       if (u <= 0) return l;
@@ -1134,4 +1169,14 @@ export function runReplicationWithSeries(model: Model, opts: ReplicationOptions 
 
 function truthy(v: Value): boolean {
   return typeof v === 'string' ? v.length > 0 : v !== 0 && !Number.isNaN(v);
+}
+
+/** Número do stream (1 … 2^31−1) a partir do nome da fonte (FNV-1a). */
+function streamIndex(key: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return (h & 0x7fffffff) || 1;
 }

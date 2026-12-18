@@ -23,7 +23,7 @@ describe('Reter e Sinal', () => {
       300,
     );
     expect(r['Fila_R.NumeroMaximo']).toBeGreaterThan(50);
-    expect(r['Fila_R.TempoMaximo']).toBeLessThanOrEqual(101);
+    expect(r['Fila_R.TempoMaximo']).toBeLessThanOrEqual(106); // a condição é testada no acontecimento seguinte a TNOW = 100
     // depois do instante 100 a fila esvazia e as entidades passam sem esperar
     expect(r['E.Destruidas']).toBe(r['C.Criadas']);
   });
@@ -218,5 +218,36 @@ describe('exemplo Montagem e expedição', () => {
     expect(r['TempoKit.Media']).toBeGreaterThan(r['Fila_Carga.TempoMedio']);
     expect(r['Fila_Kit_2.NumeroMaximo']).toBeLessThanOrEqual(5);
     expect(r['Fila_Kit_1.TempoMedio']).toBeLessThan(2);
+  });
+});
+
+describe('Streams por fonte de aleatoriedade', () => {
+  const base = (servers: number, extra: ObjectInstance[] = []): Model =>
+    model(
+      [
+        ...extra,
+        { id: 'C', type: 'Criar', properties: { Intervalo: 'EXPO(1)' } },
+        { id: 'P', type: 'Processo', properties: { Recurso: 'Posto', Duracao: 'EXPO(0.8)' } },
+        { id: 'E', type: 'Eliminar' },
+      ],
+      [{ from: 'C', to: 'P' }, { from: 'P', to: 'E' }],
+      { resources: { Posto: { capacity: servers } } },
+    );
+  it('as chegadas não mudam quando muda o posto (cada fonte tem o seu stream)', () => {
+    const a = run(base(1), 2000);
+    const b = run(base(3), 2000);
+    expect(a['C.Criadas']).toBe(b['C.Criadas']);
+  });
+  it('acrescentar outro bloco não muda os números das fontes existentes', () => {
+    const extra: ObjectInstance[] = [
+      { id: 'C2', type: 'Criar', properties: { Intervalo: 'EXPO(5)' } },
+      { id: 'E2', type: 'Eliminar' },
+    ];
+    const m2 = base(1, extra);
+    m2.links.push({ from: 'C2', to: 'E2' });
+    const a = run(base(1), 2000);
+    const b = run(m2, 2000);
+    expect(b['C.Criadas']).toBe(a['C.Criadas']);
+    expect(b['Sistema.TempoEmSistema']).not.toBe(undefined);
   });
 });

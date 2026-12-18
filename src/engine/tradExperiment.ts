@@ -170,7 +170,7 @@ export function experimentConfig(model: Model): TradConfig {
 
 /**
  * Simula todos os cenários com as mesmas sementes (números aleatórios comuns): a réplica r de
- * cada cenário usa o mesmo substream de cada objeto.
+ * cada cenário usa o mesmo substream de cada fonte de aleatoriedade.
  */
 export function runTradExperiment(
   model: Model,
