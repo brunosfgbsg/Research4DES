@@ -1,13 +1,13 @@
 /**
  * Editor do modelo: barra de ferramentas, paleta, tela e painel lateral com separadores.
  */
-import { EditorStore } from '../../app/editorStore';
+import { EditorStore, selectedIds } from '../../app/editorStore';
 import { duplicateObject, newModel, parseModel, removeLink, removeObject } from '../../app/modelOps';
 import { EXAMPLE_MODELS, knownNames, type ObjectInstance } from '../../engine';
 import { download, esc } from '../util';
 import { create3DView } from '../view3d/scene3d';
 import { createCanvas } from './canvas';
-import { openFlowCheck, openHelp, openModels } from './dialogs';
+import { openFlowCheck, openHelp, openModal, openModels } from './dialogs';
 import { createInspector } from './inspector';
 import { createPalette } from './palette';
 import { createParametersPanel } from './parametersPanel';
@@ -52,11 +52,9 @@ export function mountEditor(root: HTMLElement): EditorStore {
         <div class="tabs" role="tablist">
           <button type="button" role="tab" data-tab="props" class="active">Propriedades</button>
           <button type="button" role="tab" data-tab="params">Dados</button>
-          <button type="button" role="tab" data-tab="run">Correr</button>
         </div>
         <div class="tab-body" data-body="props"></div>
         <div class="tab-body" data-body="params" hidden></div>
-        <div class="tab-body" data-body="run" hidden></div>
       </aside>
     </div>
     <datalist id="r4des-params"></datalist>
@@ -88,15 +86,10 @@ export function mountEditor(root: HTMLElement): EditorStore {
     if (v === 'flow') canvas.element.focus();
   };
   root.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view as 'flow' | '3d' | 'study')));
-  const center = () => {
-    const r = canvas.element.getBoundingClientRect();
-    return canvas.toWorld(r.left + r.width / 2, r.top + r.height / 2);
-  };
-  root.querySelector('.left')!.append(createPalette(store, center));
+  root.querySelector('.left')!.append(createPalette(store, canvas));
   root.querySelector('[data-body=props]')!.append(createInspector(store, message));
   root.querySelector('[data-body=params]')!.append(createParametersPanel(store, message));
   const runPanel = createRunPanel(store);
-  root.querySelector('[data-body=run]')!.append(runPanel.element);
 
   const showTab = (name: string) => {
     root.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
@@ -145,8 +138,11 @@ export function mountEditor(root: HTMLElement): EditorStore {
   btn('undo').addEventListener('click', () => store.undo());
   btn('redo').addEventListener('click', () => store.redo());
   btn('fit').addEventListener('click', () => (view3d.element.hidden ? canvas.fit() : view3d.frame()));
+  // Experiência e resultados numa janela centrada; o resto da app fica bloqueado enquanto está aberta
   btn('run').addEventListener('click', () => {
-    showTab('run');
+    const { body, box } = openModal('Experiência e resultados', 'wide runlg');
+    box.addEventListener('pointerdown', (e) => e.stopPropagation());
+    body.append(runPanel.element);
     runPanel.run();
   });
 
@@ -167,7 +163,7 @@ export function mountEditor(root: HTMLElement): EditorStore {
   sync();
 
   // Teclado
-  let clipboard: ObjectInstance | null = null;
+  let clipboard: ObjectInstance[] | null = null;
   document.addEventListener('keydown', (e) => {
     const t = e.target as HTMLElement;
     if (t.closest('input, textarea, select, [contenteditable]')) return;
@@ -183,20 +179,30 @@ export function mountEditor(root: HTMLElement): EditorStore {
       const s = store.selection;
       if (!s) return;
       e.preventDefault();
-      if (s.kind === 'object') store.edit((m) => removeObject(m, s.id));
-      else store.edit((m) => removeLink(m, s.index));
+      if (s.kind === 'link') store.edit((m) => removeLink(m, s.index));
+      else store.edit((m) => selectedIds(s).forEach((id) => removeObject(m, id)));
     } else if (mod && e.key.toLowerCase() === 'c') {
-      const s = store.selection;
-      if (s?.kind !== 'object') return;
-      clipboard = JSON.parse(JSON.stringify(store.model.objects.find((o) => o.id === s.id) ?? null));
-      if (clipboard) message(`Copiado: ${clipboard.id}`);
+      const ids = selectedIds(store.selection);
+      if (!ids.length) return;
+      clipboard = JSON.parse(JSON.stringify(store.model.objects.filter((o) => ids.includes(o.id))));
+      message(`Copiado: ${ids.join(', ')}`);
     } else if (mod && (e.key.toLowerCase() === 'v' || e.key.toLowerCase() === 'd')) {
-      const src = e.key.toLowerCase() === 'd' ? store.model.objects.find((o) => store.selection?.kind === 'object' && o.id === store.selection.id) : clipboard;
-      if (!src) return;
+      const ids = selectedIds(store.selection);
+      const src = e.key.toLowerCase() === 'd' ? store.model.objects.filter((o) => ids.includes(o.id)) : clipboard;
+      if (!src?.length) return;
       e.preventDefault();
-      let id = '';
-      store.edit((m) => void (id = duplicateObject(m, src)));
-      store.select({ kind: 'object', id });
+      const made: string[] = [];
+      store.edit((m) => {
+        // duplica os blocos e as ligações entre eles
+        const map = new Map<string, string>();
+        for (const o of src) map.set(o.id, duplicateObject(m, o));
+        made.push(...map.values());
+        for (const l of [...m.links]) if (map.has(l.from) && map.has(l.to)) m.links.push({ ...l, from: map.get(l.from)!, to: map.get(l.to)! });
+      });
+      store.select({ kind: 'objects', ids: made });
+    } else if (mod && e.key.toLowerCase() === 'a' && !canvas.element.hidden) {
+      e.preventDefault();
+      store.select({ kind: 'objects', ids: store.model.objects.map((o) => o.id) });
     } else if (e.key === 'Escape') {
       store.select(null);
     }

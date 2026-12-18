@@ -3,6 +3,20 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.1.2 · 2026-12-18
+
+Funções do editor gráfico que faltavam (revisão do resumo do editor contra a app).
+
+- Arrastar blocos da paleta para a tela também com o dedo (iPad e iPhone): arrastar para fora da paleta ou manter premido e arrastar. Com o rato continua a funcionar. Largar em cima de uma ligação insere o bloco nela.
+- Duplo clique (ou duplo toque) num bloco ou numa ligação mostra um botão Apagar nesse sítio.
+- Definições › Editor › **Ligação automática** (ligada por omissão): cada bloco novo liga-se à saída livre do bloco selecionado ou, se não houver, do último acrescentado. Tocar num bloco da paleta põe-no à direita do bloco de origem.
+- Seleção múltipla: Shift + clique, Shift + arrastar na tela ou botão ⬚ Selecionar (para o toque), e ⌘A. Os blocos selecionados movem-se juntos e podem ser alinhados (esquerda, direita, em cima, em baixo, mesma coluna, mesma linha), distribuídos, apagados, copiados e duplicados com as ligações entre eles.
+- Validação visual: os blocos com problemas ficam com contorno vermelho e um sinal "!" (com a explicação), e os problemas aparecem nas propriedades do bloco.
+- Verificar fluxo: a janela fica à direita sem tapar a tela; tocar numa linha realça o bloco. Definições › Editor › **Realçar os blocos durante a verificação** (ligar/desligar).
+- Construtor de expressões (ƒx) com teclas 0–9, ponto, parênteses, vírgula e apagar, sem abrir o teclado do iPad/iPhone.
+- ▶ Correr abre a experiência e os resultados numa janela centrada; enquanto está aberta, o resto da app não reage.
+- Modelos › iCloud: **Guardar todos no iCloud** cria o ficheiro "Research4DES - modelos.json" (no iPad/iPhone, Guardar em Ficheiros › iCloud Drive); **Abrir do iCloud** junta os modelos e fica com a versão mais recente de cada um, sem apagar nada.
+
 ## v0.1.1 · 2026-12-18
 
 Terceira etapa da abordagem integrada: escolha do melhor cenário com garantia estatística.

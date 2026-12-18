@@ -353,7 +353,7 @@ input.is-param { color: var(--accent); font-weight: 600; }
 .sw-warm { border-color: var(--text) !important; border-top-style: dashed !important; }
 .chart-tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; font-size: 12px; box-shadow: var(--shadow); }
 .row-btns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
-.chart-modal { position: fixed; inset: 0; z-index: 70; background: rgb(0 0 0 / .35); display: grid; place-items: center; }
+.chart-modal { position: fixed; inset: 0; z-index: 90; background: rgb(0 0 0 / .35); display: grid; place-items: center; }
 .chart-modal-box { width: min(1000px, 94vw); max-height: 90vh; overflow: auto; background: var(--surface); color: var(--text); border-radius: 12px; padding: 16px; box-shadow: var(--shadow); }
 
 /* ---- v0.0.8: janelas, Verificar fluxo ---- */
@@ -398,7 +398,41 @@ html, body, #app { height: 100dvh; }
   .toolbar .model-name, .toolbar .toast { display: none; }
   .toolbar .btn { flex: none; }
 }
+/* arrastar da paleta (rato e toque) */
+.palette-item { touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
+.palette-item.dragging { opacity: .5; }
+.drag-ghost { position: fixed; z-index: 100; pointer-events: none; transform: translate(-50%, -50%) scale(1.05); display: flex; gap: 8px; align-items: center;
+  padding: 8px 12px; border-radius: 8px; background: var(--surface); color: var(--text); border: 2px dashed var(--muted); box-shadow: var(--shadow); font-size: 14px; opacity: .92; }
+.drag-ghost.ok { border-color: var(--accent); border-style: solid; }
+/* apagar com duplo clique */
+.del-bubble { position: absolute; z-index: 5; transform: translateX(-50%); }
+.del-bubble .btn.danger { margin: 0; background: var(--surface); box-shadow: var(--shadow); white-space: nowrap; }
+/* seleção múltipla */
+.canvas-mode { position: absolute; left: 10px; bottom: 10px; z-index: 3; font-size: 13px; padding: 5px 10px; }
+.canvas-mode.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+.sel-band { fill: color-mix(in srgb, var(--accent) 12%, transparent); stroke: var(--accent); stroke-dasharray: 4 3; stroke-width: 1; }
+.align-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+.align-grid .btn { font-size: 12px; padding: 6px 4px; }
+/* validação visual nos blocos */
+.node.invalid .node-box { stroke: var(--error) !important; stroke-dasharray: 5 3; }
+.node-warn circle { fill: var(--error); }
+.node-warn text { fill: #fff; font-weight: 700; font-size: 13px; }
+.node.traced-now .node-box { stroke: #d9a400; stroke-width: 4; filter: drop-shadow(0 0 6px #d9a400); }
+/* Verificar fluxo: a janela fica à direita e a tela continua visível para ver os blocos realçados */
+.dlg:has(.checkdlg) { background: transparent; pointer-events: none; place-items: center end; }
+.dlg:has(.checkdlg) .modal-box { pointer-events: auto; width: min(560px, 100%); max-height: calc(100dvh - 120px); margin-top: 60px; }
+.check-out tr[data-o] { cursor: pointer; }
+.check-out tr.active td { background: color-mix(in srgb, #d9a400 20%, transparent); }
+/* teclas 0–9 no construtor de expressões */
+.fx-keys { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; margin: 0 0 8px; }
+.fx-keys button { padding: 6px 0; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2, var(--surface)); color: var(--text); font-size: 15px; font-family: ui-monospace, monospace; }
+.modal-box.runlg { width: min(1000px, 100%); }
+.modal-box.runlg .run-panel { padding: 0; }
+
 @media (max-width: 760px) {
+  .palette-item { touch-action: pan-x; }
+  .dlg:has(.checkdlg) { place-items: end center; }
+  .dlg:has(.checkdlg) .modal-box { max-height: 55dvh; margin-top: 0; }
   .topbar { height: calc(44px + env(safe-area-inset-top)); }
   .editor { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr) minmax(0, 42dvh); }
   .left { border-right: 0; border-bottom: 1px solid var(--border); padding: 6px 8px; overflow-x: auto; overflow-y: hidden; }
@@ -451,3 +485,6 @@ html, body, #app { height: 100dvh; }
 .chart .pt.seq { fill: var(--series-2); }
 .chart .pt.best { stroke: var(--text); stroke-width: 2; }
 .badge-seq { font-size: 10.5px; color: var(--series-2); border: 1px solid currentColor; border-radius: 4px; padding: 0 3px; }
+.runlg .run-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px 12px; align-items: end; }
+.runlg .run-form .field-inline { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin: 0; }
+.runlg .run-form .field-inline input, .runlg .run-form .field-inline select { width: 100%; }

@@ -3,6 +3,8 @@
  */
 import type { EditorStore } from '../../app/editorStore';
 import { BASE_LIBRARY, FLOW_BLOCKS, FUNCTION_HELP, Simulation, validateModel, type Model, type TraceEvent } from '../../engine';
+import { LIBRARY_FILE, libraryFromFile, libraryToFile, mergeLibraries } from '../../app/modelLibrary';
+import { loadSettings } from '../../app/settings';
 import { esc, fmtNum } from '../util';
 
 export function openModal(title: string, cls = ''): { box: HTMLElement; body: HTMLElement; close: () => void } {
@@ -40,7 +42,20 @@ const KIND_LABELS: Record<TraceEvent['kind'], string> = {
 
 export function openFlowCheck(store: EditorStore): void {
   const m = store.model;
-  const { body, close } = openModal('Verificar fluxo', 'wide');
+  const { body, close: close0 } = openModal('Verificar fluxo', 'wide checkdlg');
+  const hl = loadSettings().highlightCheck;
+  const trace = (objs: Set<string>, current?: string) =>
+    document.querySelectorAll<SVGGElement>('g.node').forEach((g) => {
+      g.classList.toggle('traced', hl && objs.has(g.dataset.id!));
+      g.classList.toggle('traced-now', hl && g.dataset.id === current);
+    });
+  const close = () => {
+    trace(new Set());
+    close0();
+  };
+  body.closest('.dlg')!.addEventListener('click', (e) => {
+    if (e.target === body.closest('.dlg') || (e.target as HTMLElement).closest('[data-close]')) trace(new Set());
+  });
   const problems = validateModel(m, BASE_LIBRARY);
   if (problems.length) {
     body.innerHTML = `<p class="status error">O modelo tem ${problems.length} problema${problems.length > 1 ? 's' : ''}. Toque num para ir ao bloco.</p>
@@ -86,11 +101,18 @@ export function openFlowCheck(store: EditorStore): void {
   };
   const where = (e: TraceEvent) => (e.kind === 'leave' && e.to ? `${esc(e.object)} → ${esc(e.to)}` : esc(e.object));
   const row = (e: TraceEvent, withEnt = true) =>
-    `<tr><td class="num">${fmtNum(e.time, 3)}</td>${withEnt ? `<td>${e.entity === undefined ? '' : `${esc(e.entityType ?? '')} ${e.entity}`}</td>` : ''}<td>${KIND_LABELS[e.kind]}</td><td>${where(e)}</td></tr>`;
+    `<tr data-o="${esc(e.object)}"><td class="num">${fmtNum(e.time, 3)}</td>${withEnt ? `<td>${e.entity === undefined ? '' : `${esc(e.entityType ?? '')} ${e.entity}`}</td>` : ''}<td>${KIND_LABELS[e.kind]}</td><td>${where(e)}</td></tr>`;
   const render = () => {
     const note = events.length >= MAX ? `<p class="muted small">Mostra os primeiros ${MAX} acontecimentos.</p>` : '';
     if (view === 'all') {
-      out.innerHTML = `${note}<table class="results compact"><thead><tr><th>Tempo</th><th>Entidade</th><th>O quê</th><th>Onde</th></tr></thead><tbody>${events.map((e) => row(e)).join('')}</tbody></table>`;
+      out.innerHTML = `${note}${hl ? '<p class="muted small">Toque numa linha para realçar o bloco na tela.</p>' : ''}<table class="results compact"><thead><tr><th>Tempo</th><th>Entidade</th><th>O quê</th><th>Onde</th></tr></thead><tbody>${events.map((e) => row(e)).join('')}</tbody></table>`;
+      out.querySelectorAll<HTMLElement>('tr[data-o]').forEach((tr) =>
+        tr.addEventListener('click', () => {
+          out.querySelectorAll('tr.active').forEach((x) => x.classList.remove('active'));
+          tr.classList.add('active');
+          trace(new Set([tr.dataset.o!]), tr.dataset.o);
+        }),
+      );
       return;
     }
     const created = events.filter((e) => e.kind === 'create' && e.entity !== undefined);
@@ -105,7 +127,7 @@ export function openFlowCheck(store: EditorStore): void {
         out.querySelector('.ent-path')!.innerHTML = `<table class="results compact"><thead><tr><th>Tempo</th><th>O quê</th><th>Onde</th></tr></thead><tbody>${path.map((e) => row(e, false)).join('')}</tbody></table>`;
         const objs = new Set(path.map((e) => e.object));
         store.select(null);
-        document.querySelectorAll<SVGGElement>('g.node').forEach((g) => g.classList.toggle('traced', objs.has(g.dataset.id!)));
+        trace(objs);
       }),
     );
   };
@@ -138,6 +160,9 @@ export function openHelp(): void {
       <details open><summary>Primeiros passos</summary>
         <ol>
           <li>Arraste blocos da paleta "Fluxo do processo" para a tela (ou toque para acrescentar). Um fluxo começa num <strong>Criar</strong> e acaba num <strong>Eliminar</strong>.</li>
+          <li>Com o dedo: arraste o bloco para fora da paleta, ou mantenha-o premido e arraste. Com a <strong>ligação automática</strong> (Definições), cada bloco novo liga-se à saída livre do bloco selecionado ou do último acrescentado.</li>
+          <li><strong>Duplo clique</strong> (ou duplo toque) num bloco ou numa ligação mostra o botão Apagar. Também pode usar a tecla Delete.</li>
+          <li>Para selecionar vários blocos: Shift + clique, Shift + arrastar na tela, ou o botão <strong>⬚ Selecionar</strong> (no iPad e no iPhone). Depois pode alinhá-los, movê-los juntos, apagá-los ou duplicá-los (⌘D).</li>
           <li>Ligue os blocos puxando do círculo de saída para o bloco seguinte. Cada saída tem uma só ligação; o <strong>Decidir</strong> tem uma saída por ramo e o Senão. Largar um bloco ainda sem ligações em cima de uma ligação insere-o no meio.</li>
           <li>Escolha um bloco para editar as propriedades. Os campos aceitam números e expressões; o botão <strong>ƒx</strong> ajuda a escrevê-las.</li>
           <li>No separador <strong>Dados</strong> ficam os parâmetros, recursos, variáveis globais e atributos.</li>
@@ -193,7 +218,12 @@ export function openModels(store: EditorStore, onLoad: () => void, onMessage: (m
           <span><button type="button" class="btn" data-open="${esc(n)}">Abrir</button> <button type="button" class="btn danger" data-del="${esc(n)}">Apagar</button></span></li>`,
         )
         .join('')}</ul>` : '<p class="muted small">Ainda não há modelos guardados.</p>'}
-      <p class="muted small">Ficam guardados no browser deste dispositivo. Para levar um modelo para outro sítio, use "Guardar" na barra (ficheiro .json).</p>`;
+      <p class="muted small">Ficam guardados no browser deste dispositivo. Para levar um modelo para outro sítio, use "Guardar" na barra (ficheiro .json).</p>
+      <h4>iCloud</h4>
+      <div class="row-btns"><button type="button" class="btn" data-f="icloud-save">Guardar todos no iCloud</button>
+        <button type="button" class="btn" data-f="icloud-open">Abrir do iCloud</button>
+        <input type="file" accept=".json,application/json" data-f="icloud-file" hidden></div>
+      <p class="muted small">"Guardar todos" cria o ficheiro "${LIBRARY_FILE}": no iPad ou iPhone escolha Guardar em Ficheiros › iCloud Drive (e, se já existir, Substituir; apague cópias "… 2.json"). No Mac fica nas Transferências; mova-o para o iCloud Drive. "Abrir do iCloud" junta os modelos do ficheiro aos deste dispositivo e fica com a versão mais recente de cada um, sem apagar nada.</p>`;
     body.querySelector('[data-f=save]')!.addEventListener('click', () => {
       const name = body.querySelector<HTMLInputElement>('[data-f=name]')!.value.trim() || store.model.name;
       const s = readSaved();
@@ -203,6 +233,38 @@ export function openModels(store: EditorStore, onLoad: () => void, onMessage: (m
       if (store.model.name !== name) store.edit((m) => void (m.name = name));
       onMessage(`Guardado: ${name}`);
       render();
+    });
+    body.querySelector('[data-f=icloud-save]')!.addEventListener('click', async () => {
+      const text = libraryToFile(readSaved());
+      const file = new File([text], LIBRARY_FILE, { type: 'application/json' });
+      const nav = navigator as Navigator & { canShare?: (d: unknown) => boolean };
+      if (nav.canShare?.({ files: [file] }) && /iPad|iPhone|Macintosh/.test(navigator.userAgent) && 'ontouchend' in document) {
+        try {
+          await navigator.share({ files: [file], title: LIBRARY_FILE });
+          return;
+        } catch (e) {
+          if ((e as Error).name === 'AbortError') return;
+        }
+      }
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(file);
+      a.download = LIBRARY_FILE;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+    const fileIn = body.querySelector<HTMLInputElement>('[data-f=icloud-file]')!;
+    body.querySelector('[data-f=icloud-open]')!.addEventListener('click', () => fileIn.click());
+    fileIn.addEventListener('change', async () => {
+      const f = fileIn.files?.[0];
+      if (!f) return;
+      try {
+        const { merged, added, updated } = mergeLibraries(readSaved(), libraryFromFile(await f.text()));
+        localStorage.setItem(LIB_KEY, JSON.stringify(merged));
+        onMessage(`${added} modelo(s) novo(s) e ${updated} atualizado(s) a partir de ${f.name}.`);
+        render();
+      } catch (e) {
+        onMessage(`Não foi possível ler o ficheiro: ${(e as Error).message}`, true);
+      }
     });
     body.querySelectorAll<HTMLButtonElement>('[data-open]').forEach((b) =>
       b.addEventListener('click', () => {

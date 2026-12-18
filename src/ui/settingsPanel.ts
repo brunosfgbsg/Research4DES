@@ -42,6 +42,18 @@ export function createSettingsPanel(settings: Settings): SettingsPanel {
       </section>
 
       <section>
+        <h3>Editor</h3>
+        <label class="row check">
+          <input type="checkbox" id="set-autolink" />
+          <span>Ligação automática: cada bloco novo liga-se à saída livre do bloco selecionado (ou do último acrescentado)</span>
+        </label>
+        <label class="row check">
+          <input type="checkbox" id="set-highlight" />
+          <span>Verificar fluxo: realçar os blocos durante a verificação</span>
+        </label>
+      </section>
+
+      <section>
         <h3>Atualizações</h3>
         <dl class="info">
           <dt>Versão instalada</dt><dd>v${APP_VERSION}</dd>
@@ -79,6 +91,18 @@ export function createSettingsPanel(settings: Settings): SettingsPanel {
   themeSel.addEventListener('change', () => {
     settings.theme = themeSel.value as Theme;
     applyTheme(settings.theme);
+    saveSettings(settings);
+  });
+  const linkChk = el.querySelector<HTMLInputElement>('#set-autolink')!;
+  const hlChk = el.querySelector<HTMLInputElement>('#set-highlight')!;
+  linkChk.checked = settings.autoLink;
+  hlChk.checked = settings.highlightCheck;
+  linkChk.addEventListener('change', () => {
+    settings.autoLink = linkChk.checked;
+    saveSettings(settings);
+  });
+  hlChk.addEventListener('change', () => {
+    settings.highlightCheck = hlChk.checked;
     saveSettings(settings);
   });
   autoChk.addEventListener('change', () => {

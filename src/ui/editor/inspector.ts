@@ -11,13 +11,15 @@ import {
   parseScalar,
   removeLink,
   addData,
+  alignObjects,
+  type AlignMode,
   objectPorts,
   removeObject,
   renameObject,
   setProperty,
   uniqueDataName,
 } from '../../app/modelOps';
-import { instanceProps, type Assignment, type Branch, type Model, type PropValue, type PropertyDef, type ValueExpr } from '../../engine';
+import { BASE_LIBRARY, instanceProps, validateModel, type Assignment, type Branch, type Model, type PropValue, type PropertyDef, type ValueExpr } from '../../engine';
 import { esc } from '../util';
 import { exprInput } from './exprInput';
 import { openTypeEditor } from './typeEditor';
@@ -102,9 +104,29 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
     if (key === lastKey) return;
     lastKey = key;
 
-    if (s?.kind === 'object' && subject) renderObject(s.id);
+    if (s?.kind === 'objects') renderMulti(s.ids);
+    else if (s?.kind === 'object' && subject) renderObject(s.id);
     else if (s?.kind === 'link' && subject) renderLink(s.index);
     else renderModel();
+  }
+
+  function renderMulti(ids: string[]): void {
+    const b = (mode: AlignMode, icon: string, label: string) => `<button type="button" class="btn small-btn" data-al="${mode}" title="${label}">${icon} ${label}</button>`;
+    el.innerHTML = `
+      <h3>${ids.length} blocos selecionados</h3>
+      <p class="muted small">${ids.map(esc).join(', ')}</p>
+      <h4>Alinhar</h4>
+      <div class="align-grid">
+        ${b('left', '⇤', 'À esquerda')}${b('hcenter', '↔', 'Na mesma coluna')}${b('right', '⇥', 'À direita')}
+        ${b('top', '⤒', 'Em cima')}${b('vcenter', '↕', 'Na mesma linha')}${b('bottom', '⤓', 'Em baixo')}
+        ${ids.length > 2 ? `${b('hdist', '⋯', 'Distribuir na horizontal')}${b('vdist', '⋮', 'Distribuir na vertical')}` : ''}
+      </div>
+      <div class="row-btns"><button type="button" class="btn danger" id="multi-del">Apagar os ${ids.length} blocos</button></div>
+      <p class="muted small">Shift + clique junta ou tira blocos da seleção. ⌘C / ⌘V / ⌘D copiam e duplicam todos (com as ligações entre eles).</p>`;
+    el.querySelectorAll<HTMLButtonElement>('[data-al]').forEach((btn) =>
+      btn.addEventListener('click', () => commit((mm) => alignObjects(mm, ids, btn.dataset.al as AlignMode))),
+    );
+    el.querySelector('#multi-del')!.addEventListener('click', () => commit((mm) => ids.forEach((id) => removeObject(mm, id))));
   }
 
   function renderModel(): void {
@@ -115,7 +137,7 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
       <label class="field"><span>Descrição</span><textarea id="m-desc" rows="3">${esc(m.description ?? '')}</textarea></label>
       <label class="field"><span>Unidade de tempo</span><input id="m-unit" value="${esc(m.timeUnit ?? '')}" placeholder="ex.: min"></label>
       <label class="field"><span>Modelo 3D das entidades (endereço .glb)</span><input id="m-ent" value="${esc(m.entityVisual?.model ?? '')}" placeholder="vazio = esfera"></label>
-      <p class="muted small">${m.objects.length} objetos, ${m.links.length} ligações. Selecione um bloco ou uma ligação para editar.</p>`;
+      <p class="muted small">${m.objects.length} objetos, ${m.links.length} ligações. Selecione um bloco ou uma ligação para editar. Para selecionar vários (e alinhar), use Shift + clique, Shift + arrastar na tela ou o botão ⬚ Selecionar.</p>`;
     el.querySelector<HTMLInputElement>('#m-ent')!.addEventListener('change', (e) =>
       commit((mm) => {
         const url = (e.target as HTMLInputElement).value.trim();
@@ -177,10 +199,17 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
     const isBlock = typeInfo.group === 'fluxo';
     const outs = objectPorts(m, id).outputs;
     const unlinked = outs.filter((p) => !m.links.some((l) => l.from === id && (l.fromPort ?? outs[0]) === p));
+    let probs: string[] = [];
+    try {
+      probs = validateModel(m, BASE_LIBRARY).filter((p) => p.startsWith(`${id}:`) || p.startsWith(`${id} `));
+    } catch {
+      /* ignora */
+    }
     el.innerHTML = `
       <h3>${esc(typeInfo.icon ?? '')} ${esc(typeInfo.label ?? 'Objeto')}</h3>
       ${typeInfo.description ? `<p class="muted small">${esc(typeInfo.description)}</p>` : ''}
       <label class="field"><span>Nome</span><input id="o-id" value="${esc(obj.id)}"></label>
+      ${probs.map((p) => `<p class="status error small">${esc(p)}</p>`).join('')}
       ${isBlock && unlinked.length ? `<p class="status warn small">Saída por ligar: ${unlinked.map((p) => esc(p === 'out' ? 'saída' : p)).join(', ')}. Puxe do círculo para outro bloco.</p>` : ''}
       <div class="props"></div>
       <details class="type-box" ${isBlock ? '' : 'open'}>

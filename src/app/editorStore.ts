@@ -4,7 +4,12 @@
 import { BANK_MODEL, type Model } from '../engine';
 import { parseModel } from './modelOps';
 
-export type Selection = { kind: 'object'; id: string } | { kind: 'link'; index: number } | null;
+export type Selection = { kind: 'object'; id: string } | { kind: 'objects'; ids: string[] } | { kind: 'link'; index: number } | null;
+
+/** Blocos selecionados (um ou vários). */
+export function selectedIds(sel: Selection): string[] {
+  return sel?.kind === 'object' ? [sel.id] : sel?.kind === 'objects' ? sel.ids : [];
+}
 
 type Listener = () => void;
 
@@ -60,7 +65,11 @@ export class EditorStore {
     return null;
   }
 
+  /** Último bloco acrescentado (para a ligação automática). */
+  lastAdded: string | null = null;
+
   select(sel: Selection): void {
+    if (sel?.kind === 'objects' && sel.ids.length < 2) sel = sel.ids.length ? { kind: 'object', id: sel.ids[0] } : null;
     this.selection = sel;
     this.listeners.forEach((fn) => fn());
   }
@@ -102,6 +111,10 @@ export class EditorStore {
     const s = this.selection;
     if (s?.kind === 'object' && !this.model.objects.some((o) => o.id === s.id)) this.selection = null;
     if (s?.kind === 'link' && !this.model.links[s.index]) this.selection = null;
+    if (s?.kind === 'objects') {
+      const ids = s.ids.filter((id) => this.model.objects.some((o) => o.id === id));
+      this.selection = ids.length > 1 ? { kind: 'objects', ids } : ids.length ? { kind: 'object', id: ids[0] } : null;
+    }
   }
 
   private save(): void {

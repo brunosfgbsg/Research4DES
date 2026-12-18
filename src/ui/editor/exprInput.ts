@@ -102,6 +102,7 @@ function openBuilder(model: Model, inp: HTMLInputElement, done: () => void): voi
     <div class="fx-head"><strong>Construtor de expressões</strong><button type="button" class="icon-btn small" data-close>✕</button></div>
     <textarea rows="2" spellcheck="false">${esc(inp.value)}</textarea>
     <p class="fx-err small"></p>
+    <div class="fx-keys">${['7', '8', '9', '4', '5', '6', '1', '2', '3', '0', '.', '(', ')', ','].map((k) => `<button type="button" data-key="${k}">${k}</button>`).join('')}<button type="button" data-bs title="Apagar o último carácter">⌫</button></div>
     <div class="fx-groups">
       ${group('Aleatórias', RANDOM_FUNCS.map((f) => fn(f, ARG_HINT[f] ?? '()')))}
       ${group('Filas', QUEUE_FUNCS.flatMap((f) => queues.slice(0, 1).map((q) => fn(f, `(${q})`))).concat(queues.map((q) => ({ ins: q, label: q, help: 'Fila' }))))}
@@ -139,6 +140,29 @@ function openBuilder(model: Model, inp: HTMLInputElement, done: () => void): voi
       check();
     }),
   );
+  // teclas 0–9: escrevem sem abrir o teclado do iPad/iPhone
+  let caret = ta.value.length;
+  const keep = () => (caret = ta.selectionStart ?? caret);
+  ta.addEventListener('keyup', keep);
+  ta.addEventListener('pointerup', keep);
+  ta.addEventListener('input', keep);
+  pop.querySelectorAll<HTMLButtonElement>('[data-key],[data-bs]').forEach((b) => {
+    b.addEventListener('pointerdown', (e) => e.preventDefault());
+    b.addEventListener('click', () => {
+      const s0 = document.activeElement === ta ? ta.selectionStart ?? caret : Math.min(caret, ta.value.length);
+      const e0 = document.activeElement === ta ? ta.selectionEnd ?? s0 : s0;
+      if (b.dataset.bs !== undefined) {
+        const from = e0 > s0 ? s0 : Math.max(0, s0 - 1);
+        ta.value = ta.value.slice(0, from) + ta.value.slice(e0);
+        caret = from;
+      } else {
+        ta.value = ta.value.slice(0, s0) + b.dataset.key! + ta.value.slice(e0);
+        caret = s0 + 1;
+      }
+      if (document.activeElement === ta) ta.setSelectionRange(caret, caret);
+      check();
+    });
+  });
   const close = () => pop.remove();
   pop.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', close));
   pop.querySelector('[data-ok]')!.addEventListener('click', () => {

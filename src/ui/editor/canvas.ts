@@ -1,8 +1,10 @@
 /**
  * Tela do fluxo de processo (SVG): blocos, ligações, arrastar, ligar, zoom e deslocamento.
  */
-import type { EditorStore } from '../../app/editorStore';
-import { addLink, addObject, getType, insertOnLink, moveObject, objectPorts } from '../../app/modelOps';
+import { selectedIds, type EditorStore } from '../../app/editorStore';
+import { addLink, addObject, autoLink, getType, insertOnLink, moveObject, objectPorts, removeLink, removeObject } from '../../app/modelOps';
+import { loadSettings } from '../../app/settings';
+import { BASE_LIBRARY, validateModel } from '../../engine';
 
 const NS = 'http://www.w3.org/2000/svg';
 export const NODE_W = 132;
@@ -58,6 +60,10 @@ export interface Canvas {
   fit(): void;
   /** Converte coordenadas do ecrã em coordenadas do modelo. */
   toWorld(clientX: number, clientY: number): { x: number; y: number };
+  /** O ponto do ecrã está sobre a tela visível? */
+  isOver(clientX: number, clientY: number): boolean;
+  /** Acrescenta um bloco no ponto do ecrã (ou ao centro), com inserção em ligação e ligação automática. */
+  place(type: string, clientX?: number, clientY?: number): void;
 }
 
 function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}): SVGElementTagNameMap[K] {
@@ -90,7 +96,7 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
   root.append(bg, world);
   const empty = document.createElement('div');
   empty.className = 'canvas-empty';
-  empty.textContent = 'Arraste objetos da paleta para aqui. Ligue-os puxando do círculo da direita de um bloco para outro bloco.';
+  empty.textContent = 'Arraste blocos da paleta para aqui (com o rato ou o dedo) ou toque num bloco da paleta. Ligue-os puxando do círculo da direita de um bloco para outro bloco.';
   wrap.append(root, empty);
 
   let pan = { x: 80, y: 120 };
@@ -137,7 +143,16 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
   function render(): void {
     const m = store.model;
     const sel = store.selection;
+    const selIds = new Set(selectedIds(sel));
     empty.hidden = m.objects.length > 0;
+    hideBubble();
+    let problems: string[] = [];
+    try {
+      problems = validateModel(m, BASE_LIBRARY);
+    } catch {
+      /* modelo a meio de ser editado */
+    }
+    const problemsOf = (id: string) => problems.filter((p) => p.startsWith(`${id}:`) || p.startsWith(`${id} (`) || p.startsWith(`${id} `));
 
     linksLayer.replaceChildren();
     const outCount = new Map<string, number>();
@@ -172,6 +187,11 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
       }
       g.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
+        if (isDoubleTap(`link:${i}`)) {
+          store.select({ kind: 'link', index: i });
+          showBubble(e.clientX, e.clientY, 'Apagar a ligação', () => store.edit((mm) => removeLink(mm, i)));
+          return;
+        }
         store.select({ kind: 'link', index: i });
       });
       linksLayer.append(g);
@@ -199,8 +219,9 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
       } catch {
         /* tipo desconhecido */
       }
-      const selected = sel?.kind === 'object' && sel.id === o.id;
-      const g = svg('g', { class: `node${selected ? ' selected' : ''}`, transform: `translate(${p.x - NODE_W / 2},${p.y - NODE_H / 2})` });
+      const selected = selIds.has(o.id);
+      const probs = problemsOf(o.id);
+      const g = svg('g', { class: `node${selected ? ' selected' : ''}${probs.length ? ' invalid' : ''}`, transform: `translate(${p.x - NODE_W / 2},${p.y - NODE_H / 2})` });
       g.dataset.id = o.id;
       if (geo.shape === 'diamond') {
         const poly = svg('polygon', { points: `0,${NODE_H / 2} ${NODE_W / 2},0 ${NODE_W},${NODE_H / 2} ${NODE_W / 2},${NODE_H}`, class: 'node-box' });
@@ -239,7 +260,25 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
         out.addEventListener('pointerdown', (e) => startLink(e, o.id, port, an));
         g.append(out);
       });
-      g.addEventListener('pointerdown', (e) => startDrag(e, o.id));
+      if (probs.length) {
+        const warn = svg('g', { class: 'node-warn', transform: `translate(${NODE_W - 10},-6)` });
+        warn.append(svg('circle', { r: 9 }));
+        const t = svg('text', { y: 4, 'text-anchor': 'middle' });
+        t.textContent = '!';
+        const tip = svg('title');
+        tip.textContent = probs.join('\n');
+        warn.append(t, tip);
+        g.append(warn);
+      }
+      g.addEventListener('pointerdown', (e) => {
+        if (isDoubleTap(`obj:${o.id}`)) {
+          e.stopPropagation();
+          store.select({ kind: 'object', id: o.id });
+          showBubble(e.clientX, e.clientY, `Apagar ${o.id}`, () => store.edit((mm) => removeObject(mm, o.id)));
+          return;
+        }
+        startDrag(e, o.id);
+      });
       nodesLayer.append(g);
     }
   }
@@ -249,30 +288,39 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
     if (e.button !== 0) return;
     e.stopPropagation();
     wrap.focus();
-    store.select({ kind: 'object', id });
+    const cur = selectedIds(store.selection);
+    if (e.shiftKey || e.metaKey || e.ctrlKey) {
+      // juntar ou tirar da seleção
+      const ids = cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id];
+      store.select({ kind: 'objects', ids });
+      return;
+    }
+    const group = cur.includes(id) && cur.length > 1 ? cur : [id];
+    if (group.length === 1) store.select({ kind: 'object', id });
     const start = toWorld(e.clientX, e.clientY);
-    const p0 = { ...pos(id) };
+    const p0 = new Map(group.map((g) => [g, { ...pos(g) }]));
     let moved = false;
     const onMove = (ev: PointerEvent) => {
       const w = toWorld(ev.clientX, ev.clientY);
-      let x = p0.x + w.x - start.x;
-      let y = p0.y + w.y - start.y;
-      if (!ev.altKey) {
-        x = Math.round(x / 10) * 10;
-        y = Math.round(y / 10) * 10;
-      }
+      let dx = w.x - start.x;
+      let dy = w.y - start.y;
       if (!moved) {
-        if (Math.hypot(w.x - start.x, w.y - start.y) < 3) return;
+        if (Math.hypot(dx, dy) < 3) return;
         store.checkpoint();
         moved = true;
       }
-      moveObject(store.model, id, x, y);
+      const a = p0.get(id)!;
+      if (!ev.altKey) {
+        dx = Math.round((a.x + dx) / 10) * 10 - a.x;
+        dy = Math.round((a.y + dy) / 10) * 10 - a.y;
+      }
+      for (const [g, p] of p0) moveObject(store.model, g, p.x + dx, p.y + dy);
       store.changed();
     };
     const onUp = (ev: PointerEvent) => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
-      if (moved) tryInsert(id, ev.clientX, ev.clientY);
+      if (moved && group.length === 1) tryInsert(id, ev.clientX, ev.clientY);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -287,13 +335,76 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
     return null;
   }
 
-  function tryInsert(id: string, cx: number, cy: number): void {
-    if (store.model.links.some((l) => l.from === id || l.to === id)) return;
+  function tryInsert(id: string, cx: number, cy: number): boolean {
+    if (store.model.links.some((l) => l.from === id || l.to === id)) return false;
     const idx = linkAt(cx, cy);
-    if (idx === null) return;
+    if (idx === null) return false;
     const err = store.edit((m) => insertOnLink(m, idx, id));
     if (err) onMessage(err, true);
     else onMessage(`${id} inserido na ligação.`);
+    return !err;
+  }
+
+  // --- duplo clique / duplo toque: botão Apagar
+  let lastTap = { key: '', t: 0 };
+  function isDoubleTap(key: string): boolean {
+    const now = performance.now();
+    const dbl = lastTap.key === key && now - lastTap.t < 400;
+    lastTap = dbl ? { key: '', t: 0 } : { key, t: now };
+    return dbl;
+  }
+  const bubble = document.createElement('div');
+  bubble.className = 'del-bubble';
+  bubble.hidden = true;
+  wrap.append(bubble);
+  function hideBubble(): void {
+    bubble.hidden = true;
+  }
+  function showBubble(cx: number, cy: number, label: string, action: () => void): void {
+    const r = wrap.getBoundingClientRect();
+    bubble.innerHTML = `<button type="button" class="btn danger">🗑 ${label.replace(/[<>&]/g, '')}</button>`;
+    bubble.style.left = `${Math.min(cx - r.left, r.width - 160)}px`;
+    bubble.style.top = `${Math.max(4, cy - r.top - 52)}px`;
+    bubble.hidden = false;
+    bubble.querySelector('button')!.addEventListener('click', () => {
+      hideBubble();
+      action();
+    });
+  }
+  bubble.addEventListener('pointerdown', (e) => e.stopPropagation());
+
+  // --- acrescentar blocos (paleta)
+  function isOver(cx: number, cy: number): boolean {
+    if (wrap.hidden || !wrap.isConnected) return false;
+    const r = wrap.getBoundingClientRect();
+    return cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom;
+  }
+  function place(type: string, cx?: number, cy?: number): void {
+    const r = wrap.getBoundingClientRect();
+    const at = cx === undefined || cy === undefined;
+    const w = at ? toWorld(r.left + r.width / 2, r.top + r.height / 2) : toWorld(cx, cy);
+    const prev = selectedIds(store.selection);
+    const prevSel = prev.length === 1 ? prev[0] : null;
+    let id = '';
+    store.edit((m) => {
+      id = addObject(m, type, Math.round(w.x / 10) * 10 + (at ? Math.round(Math.random() * 4) * 10 : 0), Math.round(w.y / 10) * 10);
+    });
+    if (!id) return;
+    const inserted = !at && tryInsert(id, cx!, cy!);
+    if (!inserted && loadSettings().autoLink) {
+      let from: string | null = null;
+      store.edit((m) => void (from = autoLink(m, id, [prevSel, store.lastAdded])));
+      if (from) {
+        // ao tocar na paleta, põe o bloco novo à direita do de origem
+        if (at) {
+          const pf = pos(from);
+          store.edit((m) => moveObject(m, id, pf.x + 200, pf.y));
+        }
+        onMessage(`${id} ligado a ${from}.`);
+      }
+    }
+    store.lastAdded = id;
+    store.select({ kind: 'object', id });
   }
 
   // --- criar ligações
@@ -333,9 +444,55 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
   }
 
   // --- deslocar e fazer zoom
+  const band = svg('rect', { class: 'sel-band' });
+  band.style.display = 'none';
+  world.append(band);
+  const modeBtn = document.createElement('button');
+  modeBtn.type = 'button';
+  modeBtn.className = 'btn canvas-mode';
+  modeBtn.title = 'Selecionar vários blocos arrastando um retângulo (ou Shift + arrastar)';
+  const syncMode = () => {
+    modeBtn.textContent = selectMode ? '⬚ Selecionar: ligado' : '⬚ Selecionar';
+    modeBtn.classList.toggle('active', selectMode);
+  };
+  let selectMode = false;
+  syncMode();
+  modeBtn.addEventListener('click', () => {
+    selectMode = !selectMode;
+    syncMode();
+  });
+  modeBtn.addEventListener('pointerdown', (e) => e.stopPropagation());
+  wrap.append(modeBtn);
+  function startBand(e: PointerEvent): void {
+    const a = toWorld(e.clientX, e.clientY);
+    const base = e.shiftKey ? selectedIds(store.selection) : [];
+    band.style.display = '';
+    const onMove = (ev: PointerEvent) => {
+      const b = toWorld(ev.clientX, ev.clientY);
+      const x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y), x1 = Math.max(a.x, b.x), y1 = Math.max(a.y, b.y);
+      for (const [k, v] of Object.entries({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 })) band.setAttribute(k, String(v));
+      const inside = store.model.objects.filter((o) => {
+        const p = o.position ?? { x: 0, y: 0 };
+        return p.x + NODE_W / 2 > x0 && p.x - NODE_W / 2 < x1 && p.y + NODE_H / 2 > y0 && p.y - NODE_H / 2 < y1;
+      }).map((o) => o.id);
+      store.select({ kind: 'objects', ids: [...new Set([...base, ...inside])] });
+    };
+    const onUp = () => {
+      band.style.display = 'none';
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }
+
   root.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 && e.button !== 1) return;
     wrap.focus();
+    if (e.button === 0 && (e.shiftKey || selectMode)) {
+      startBand(e);
+      return;
+    }
     store.select(null);
     const s = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y };
     wrap.classList.add('panning');
@@ -380,12 +537,8 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
     if (!type) return;
     e.preventDefault();
     const w = toWorld(e.clientX, e.clientY);
-    let id = '';
-    store.edit((m) => {
-      id = addObject(m, type, Math.round(w.x / 10) * 10, Math.round(w.y / 10) * 10);
-    });
-    store.select({ kind: 'object', id });
-    tryInsert(id, e.clientX, e.clientY);
+    void w;
+    place(type, e.clientX, e.clientY);
   });
 
   function fit(): void {
@@ -410,5 +563,5 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
 
   store.subscribe(render);
   render();
-  return { element: wrap, fit, toWorld };
+  return { element: wrap, fit, toWorld, isOver, place };
 }

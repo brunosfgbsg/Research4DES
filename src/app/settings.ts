@@ -4,11 +4,17 @@ export interface Settings {
   theme: Theme;
   /** Verificar atualizações automaticamente ao abrir a app. */
   checkUpdatesOnStart: boolean;
+  /** Ligar automaticamente cada bloco novo à saída livre do bloco selecionado ou do último acrescentado. */
+  autoLink: boolean;
+  /** Realçar na tela os blocos por onde passam as entidades em Verificar fluxo. */
+  highlightCheck: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
   checkUpdatesOnStart: true,
+  autoLink: true,
+  highlightCheck: true,
 };
 
 const STORAGE_KEY = 'r4des.settings';

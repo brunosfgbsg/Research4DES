@@ -551,3 +551,62 @@ export function setTypeState(model: Model, typeName: string, state: string, init
   if (!def.states) delete def.states;
   return null;
 }
+
+export type AlignMode = 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom' | 'hdist' | 'vdist';
+
+/** Alinha ou distribui os blocos indicados (pelo centro de cada bloco). */
+export function alignObjects(model: Model, ids: string[], mode: AlignMode): void {
+  const objs = model.objects.filter((o) => ids.includes(o.id));
+  if (objs.length < 2) return;
+  const P = (o: Model['objects'][number]) => (o.position ??= { x: 0, y: 0 });
+  const xs = objs.map((o) => P(o).x);
+  const ys = objs.map((o) => P(o).y);
+  const set = (o: Model['objects'][number], k: 'x' | 'y', v: number) => (P(o)[k] = Math.round(v));
+  const avg = (a: number[]) => a.reduce((s, v) => s + v, 0) / a.length;
+  if (mode === 'left') objs.forEach((o) => set(o, 'x', Math.min(...xs)));
+  else if (mode === 'right') objs.forEach((o) => set(o, 'x', Math.max(...xs)));
+  else if (mode === 'hcenter') objs.forEach((o) => set(o, 'x', avg(xs)));
+  else if (mode === 'top') objs.forEach((o) => set(o, 'y', Math.min(...ys)));
+  else if (mode === 'bottom') objs.forEach((o) => set(o, 'y', Math.max(...ys)));
+  else if (mode === 'vcenter') objs.forEach((o) => set(o, 'y', avg(ys)));
+  else {
+    const k = mode === 'hdist' ? 'x' : 'y';
+    const sorted = [...objs].sort((a, b) => P(a)[k] - P(b)[k]);
+    const a = P(sorted[0])[k];
+    const b = P(sorted[sorted.length - 1])[k];
+    sorted.forEach((o, i) => set(o, k, a + ((b - a) * i) / (sorted.length - 1)));
+  }
+}
+
+/** Primeira saída sem ligação de um bloco, ou null. */
+export function freeOutput(model: Model, id: string): string | null {
+  try {
+    const p = objectPorts(model, id);
+    const used = new Set(model.links.filter((l) => l.from === id).map((l) => l.fromPort ?? p.outputs[0]));
+    return p.outputs.find((o) => !used.has(o)) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Ligação automática de um bloco novo: liga a partir do primeiro candidato (por ordem) que tenha
+ * uma saída livre. Devolve o bloco de origem, ou null se não ligou.
+ */
+export function autoLink(model: Model, newId: string, candidates: (string | null | undefined)[]): string | null {
+  let input = false;
+  try {
+    input = objectPorts(model, newId).input;
+  } catch {
+    return null;
+  }
+  if (!input || model.links.some((l) => l.to === newId)) return null;
+  for (const c of candidates) {
+    if (!c || c === newId || !model.objects.some((o) => o.id === c)) continue;
+    const port = freeOutput(model, c);
+    if (port === null) continue;
+    if (addLink(model, c, newId, port)) continue;
+    return c;
+  }
+  return null;
+}
