@@ -1,20 +1,17 @@
-import type { ExperimentConfig, ExperimentResult, Model } from '../engine';
-import type { WorkerResponse } from './engineWorker';
+import type { ExperimentConfig, ExperimentResult, Model, Point, StudyDef, StudyResult } from '../engine';
+import type { WorkerRequest, WorkerResponse } from './engineWorker';
 
-/** Corre uma experiência num Web Worker. */
-export function runInWorker(
-  model: Model,
-  config: ExperimentConfig,
-  onProgress: (done: number, total: number) => void,
-): Promise<ExperimentResult> {
-  return new Promise((resolve, reject) => {
-    const worker = new Worker(new URL('./engineWorker.ts', import.meta.url), { type: 'module' });
+function inWorker<T>(req: WorkerRequest, onProgress: (done: number, total: number) => void): { promise: Promise<T>; cancel: () => void } {
+  const worker = new Worker(new URL('./engineWorker.ts', import.meta.url), { type: 'module' });
+  let rejectFn: (e: Error) => void = () => {};
+  const promise = new Promise<T>((resolve, reject) => {
+    rejectFn = reject;
     worker.onmessage = (e: MessageEvent<WorkerResponse>) => {
       const m = e.data;
       if (m.type === 'progress') onProgress(m.done, m.total);
       else {
         worker.terminate();
-        if (m.type === 'done') resolve(m.result);
+        if (m.type === 'done') resolve(m.result as T);
         else reject(new Error(m.message));
       }
     };
@@ -22,6 +19,23 @@ export function runInWorker(
       worker.terminate();
       reject(new Error(e.message));
     };
-    worker.postMessage({ model, config });
+    worker.postMessage(req);
   });
+  return {
+    promise,
+    cancel: () => {
+      worker.terminate();
+      rejectFn(new Error('Interrompido.'));
+    },
+  };
+}
+
+/** Corre uma experiência num Web Worker. */
+export function runInWorker(model: Model, config: ExperimentConfig, onProgress: (done: number, total: number) => void): Promise<ExperimentResult> {
+  return inWorker<ExperimentResult>({ model, config }, onProgress).promise;
+}
+
+/** Simula os cenários de um estudo num Web Worker (pode ser interrompido). */
+export function runStudyInWorker(model: Model, study: StudyDef, points: Point[], onProgress: (done: number, total: number) => void) {
+  return inWorker<StudyResult>({ kind: 'study', model, study, points }, onProgress);
 }

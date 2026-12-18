@@ -3,6 +3,15 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.0.9 · 2026-12-18
+
+Primeira etapa da abordagem integrada de cenários: definição do problema e desenho inicial.
+
+- Nova vista **Cenários** (ao lado de Fluxo e 3D), em três passos.
+- 1. Problema: parâmetros a variar com mínimo, máximo e inteiro; objetivo a minimizar ou maximizar como soma de termos (peso × estatística ou peso × parâmetro, por exemplo tempo na fila + 0,5 × número de operadores); restrições opcionais sobre a média de estatísticas. A definição fica guardada no modelo.
+- 2. Desenho inicial em hipercubo latino: um ponto por fatia em cada eixo; entre várias arrumações escolhe a que mais espalha os pontos e menos correlaciona os parâmetros; reprodutível pela semente; cenários repetidos (parâmetros inteiros) saem só uma vez. Mostra a distância mínima, a maior correlação, o gráfico dos pontos e a lista.
+- 3. Simulação dos cenários num Web Worker (pode ser interrompida), com réplicas e números aleatórios comuns; tabela ordenada pelo objetivo com intervalo de confiança e admissibilidade, gráfico do objetivo em função de um parâmetro, exportação CSV e "Usar o melhor nos parâmetros do modelo".
+
 ## v0.0.8 · 2026-12-18
 
 Funções do editor, gráficos e ajuda.

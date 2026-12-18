@@ -247,6 +247,8 @@ export interface Model {
   /** Aspeto das entidades na vista 3D. */
   entityVisual?: VisualSpec;
   parameters?: Record<string, ParameterDef>;
+  /** Estudo de cenários (fatores, objetivo, restrições e desenho). */
+  study?: import('./scenarios').StudyDef;
   /** Recursos globais (usados pelos blocos Processo, Ocupar e Libertar). */
   resources?: Record<string, { capacity: ValueExpr; description?: string }>;
   /** Variáveis globais e o seu valor inicial. */

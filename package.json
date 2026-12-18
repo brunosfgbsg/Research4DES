@@ -1,7 +1,7 @@
 {
   "name": "research4des",
   "private": true,
-  "version": "0.0.8",
+  "version": "0.0.9",
   "description": "Simulador de eventos discretos para investigação: fluxo de processo, animação 3D e geração automática de cenários.",
   "type": "module",
   "scripts": {

@@ -12,6 +12,7 @@ import { createInspector } from './inspector';
 import { createPalette } from './palette';
 import { createParametersPanel } from './parametersPanel';
 import { createRunPanel } from './runPanel';
+import { createStudyView } from './studyView';
 
 export function mountEditor(root: HTMLElement): EditorStore {
   const store = new EditorStore();
@@ -44,6 +45,7 @@ export function mountEditor(root: HTMLElement): EditorStore {
         <div class="view-switch" role="tablist">
           <button type="button" data-view="flow" class="active">Fluxo</button>
           <button type="button" data-view="3d">3D</button>
+          <button type="button" data-view="study">Cenários</button>
         </div>
       </div>
       <aside class="right">
@@ -75,14 +77,17 @@ export function mountEditor(root: HTMLElement): EditorStore {
   const view3d = create3DView(store, message);
   view3d.element.hidden = true;
   root.querySelector('.center')!.append(view3d.element);
-  const showView = (v: 'flow' | '3d') => {
+  const studyView = createStudyView(store, message);
+  root.querySelector('.center')!.append(studyView.element);
+  const showView = (v: 'flow' | '3d' | 'study') => {
     root.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
     canvas.element.hidden = v !== 'flow';
     view3d.element.hidden = v !== '3d';
     view3d.setActive(v === '3d');
+    studyView.setActive(v === 'study');
     if (v === 'flow') canvas.element.focus();
   };
-  root.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view as 'flow' | '3d')));
+  root.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view as 'flow' | '3d' | 'study')));
   const center = () => {
     const r = canvas.element.getBoundingClientRect();
     return canvas.toWorld(r.left + r.width / 2, r.top + r.height / 2);
