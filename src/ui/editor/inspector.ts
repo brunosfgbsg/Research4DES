@@ -2,6 +2,7 @@
  * Painel de propriedades: edita o objeto ou a ligação selecionada, ou os dados do modelo.
  */
 import type { EditorStore } from '../../app/editorStore';
+import { tr } from '../../app/i18n';
 import {
   copyTypeForObject,
   deriveTypeForObject,
@@ -100,7 +101,7 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
     const m = store.model;
     const s = store.selection;
     const subject = s?.kind === 'object' ? m.objects.find((o) => o.id === s.id) : s?.kind === 'link' ? m.links[s.index] : null;
-    const key = JSON.stringify([s, subject, m.parameters, m.resources, m.variables, m.attributes, s?.kind === 'object' ? m.links.filter((l) => l.from === s.id) : null, s ? null : [m.name, m.description, m.timeUnit, m.objects.length, m.links.length]]);
+    const key = JSON.stringify([s, subject, m.parameters, m.resources, m.variables, m.attributes, s?.kind === 'object' ? m.links.filter((l) => l.from === s.id) : null, null]);
     if (key === lastKey) return;
     lastKey = key;
 
@@ -130,30 +131,9 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
   }
 
   function renderModel(): void {
-    const m = store.model;
     el.innerHTML = `
-      <h3>Modelo</h3>
-      <label class="field"><span>Nome</span><input id="m-name" value="${esc(m.name)}"></label>
-      <label class="field"><span>Descrição</span><textarea id="m-desc" rows="3">${esc(m.description ?? '')}</textarea></label>
-      <label class="field"><span>Unidade de tempo</span><input id="m-unit" value="${esc(m.timeUnit ?? '')}" placeholder="ex.: min"></label>
-      <label class="field"><span>Modelo 3D das entidades (endereço .glb)</span><input id="m-ent" value="${esc(m.entityVisual?.model ?? '')}" placeholder="vazio = esfera"></label>
-      <p class="muted small">${m.objects.length} objetos, ${m.links.length} ligações. Selecione um bloco ou uma ligação para editar. Para selecionar vários (e alinhar), use Shift + clique, Shift + arrastar na tela ou o botão ⬚ Selecionar.</p>`;
-    el.querySelector<HTMLInputElement>('#m-ent')!.addEventListener('change', (e) =>
-      commit((mm) => {
-        const url = (e.target as HTMLInputElement).value.trim();
-        if (url) mm.entityVisual = { ...(mm.entityVisual ?? {}), model: url };
-        else delete mm.entityVisual;
-      }),
-    );
-    el.querySelector<HTMLInputElement>('#m-name')!.addEventListener('change', (e) =>
-      commit((mm) => void (mm.name = (e.target as HTMLInputElement).value.trim() || 'Modelo sem nome')),
-    );
-    el.querySelector<HTMLTextAreaElement>('#m-desc')!.addEventListener('change', (e) =>
-      commit((mm) => void (mm.description = (e.target as HTMLTextAreaElement).value.trim() || undefined)),
-    );
-    el.querySelector<HTMLInputElement>('#m-unit')!.addEventListener('change', (e) =>
-      commit((mm) => void (mm.timeUnit = (e.target as HTMLInputElement).value.trim() || undefined)),
-    );
+      <p class="empty-props">${tr('Selecione um bloco ou uma ligação na tela para ver e editar as suas propriedades.', 'Select a block or a connection on the canvas to see and edit its properties.')}</p>
+      <p class="muted small">${tr('Para selecionar vários (e alinhar), use Shift + clique, Shift + arrastar na tela ou o botão ⬚ Selecionar. Os dados gerais do modelo estão no separador Modelo.', 'To select several (and align them), use Shift + click, Shift + drag on the canvas or the ⬚ Select button. The general model data are in the Model tab.')}</p>`;
   }
 
   function renderLink(index: number): void {
@@ -437,7 +417,7 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
         add.addEventListener('click', () => setAny([...list, { target: 'Atributo', value: 1 }]));
         const note = document.createElement('p');
         note.className = 'muted small';
-        note.textContent = 'Um nome que seja variável global (separador Dados) muda a variável; qualquer outro nome passa a ser atributo da entidade.';
+        note.textContent = 'Um nome que seja variável global (separador Modelo) muda a variável; qualquer outro nome passa a ser atributo da entidade.';
         row.append(box, add, note);
         return row;
       }

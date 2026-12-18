@@ -6,35 +6,7 @@ import { runInWorker } from '../../app/runner';
 import { BASE_LIBRARY, meanSeries, validateModel, type ExperimentConfig, type ExperimentResult } from '../../engine';
 import { renderSeriesChart, seriesLabel, type ChartState } from './charts';
 import { download, esc, fmtNum } from '../util';
-
-const STAT_LABELS: Record<string, string> = {
-  TempoEmSistema: 'Tempo médio em sistema',
-  EmSistemaMedio: 'Nº médio em sistema',
-  Saidas: 'Entidades que saíram',
-  Debito: 'Débito (por unidade de tempo)',
-  Criadas: 'Entidades criadas',
-  Utilizacao: 'Utilização',
-  EmServicoMedio: 'Nº médio em serviço',
-  FilaMedia: 'Fila média',
-  FilaMaxima: 'Fila máxima',
-  TempoEspera: 'Tempo médio de espera',
-  Processadas: 'Entidades processadas',
-  Destruidas: 'Entidades destruídas',
-  NumeroMedio: 'Nº médio na fila',
-  NumeroMaximo: 'Nº máximo na fila',
-  TempoMedio: 'Tempo médio na fila',
-  TempoMaximo: 'Tempo máximo na fila',
-  Entradas: 'Entradas na fila',
-  OcupadosMedio: 'Nº médio ocupado',
-  OcupadosMaximo: 'Nº máximo ocupado',
-  Media: 'Média',
-  DesvioPadrao: 'Desvio-padrão',
-  Minimo: 'Mínimo',
-  Maximo: 'Máximo',
-  Observacoes: 'Observações',
-  Contagem: 'Contagem',
-};
-const COUNTS = new Set(['Saidas', 'Criadas', 'FilaMaxima', 'Processadas', 'Destruidas', 'NumeroMaximo', 'Entradas', 'OcupadosMaximo', 'Observacoes', 'Contagem']);
+import { COUNT_STATS as COUNTS, statLabel } from '../statLabels';
 
 const CONFIG_KEY = 'r4des.runConfig';
 type RunSettings = Required<Pick<ExperimentConfig, 'length' | 'warmup' | 'replications' | 'seed' | 'confidence'>>;
@@ -70,7 +42,7 @@ export function createRunPanel(store: EditorStore): RunPanel {
         </select></label>
       <button type="submit" class="btn primary">Correr</button>
     </form>
-    <p class="muted small">Os parâmetros usam o valor definido no separador Dados.</p>
+    <p class="muted small">Os parâmetros usam o valor definido no separador Modelo.</p>
     <p class="status" aria-live="polite"></p>
     <div class="results-box"></div>`;
   const form = el.querySelector<HTMLFormElement>('form')!;
@@ -139,7 +111,7 @@ export function createRunPanel(store: EditorStore): RunPanel {
             ${rows
               .map(([stat, s]) => {
                 const d = COUNTS.has(stat) ? 1 : 3;
-                return `<tr><td>${esc(STAT_LABELS[stat] ?? stat)}</td><td class="num">${fmtNum(s.mean, d)}</td><td class="num">${fmtNum(s.halfWidth, d)}</td></tr>`;
+                return `<tr><td>${esc(statLabel(stat))}</td><td class="num">${fmtNum(s.mean, d)}</td><td class="num">${fmtNum(s.halfWidth, d)}</td></tr>`;
               })
               .join('')}</tbody>`,
           )

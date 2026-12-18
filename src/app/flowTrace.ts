@@ -1,0 +1,121 @@
+/**
+ * Verificar fluxo: corre uma replicação curta e guarda cada acontecimento com o estado das filas e
+ * dos recursos nesse instante, para a reprodução passo a passo na tela (sem DOM).
+ */
+import { Simulation, type Model, type TraceEvent } from '../engine';
+
+export interface FlowStep extends TraceEvent {
+  /** Entidades em fila em cada bloco com fila (só os que mudaram desde o passo anterior não são guardados à parte). */
+  queues: Record<string, number>;
+  /** Recurso de cada bloco que ocupa: ocupados e capacidade. */
+  busy: Record<string, [number, number]>;
+}
+
+export interface FlowTrace {
+  steps: FlowStep[];
+  error?: string;
+  /** Parou por chegar ao limite de passos ou de entidades. */
+  truncated: boolean;
+}
+
+class Stop extends Error {}
+
+export function runFlowTrace(model: Model, opts: { until?: number; seed?: number; maxEntities?: number; maxSteps?: number } = {}): FlowTrace {
+  const until = opts.until ?? 1e9;
+  const maxEntities = opts.maxEntities ?? 30;
+  const maxSteps = opts.maxSteps ?? 4000;
+  const steps: FlowStep[] = [];
+  const ids = model.objects.map((o) => o.id);
+  let created = 0;
+  let truncated = false;
+  let error: string | undefined;
+  let sim: Simulation | null = null;
+  const snapshot = () => {
+    const queues: Record<string, number> = {};
+    const busy: Record<string, [number, number]> = {};
+    for (const id of ids) {
+      const st = sim?.objectState(id);
+      if (!st) continue;
+      if (st.queue.length) queues[id] = st.queue.length;
+      if (Number.isFinite(st.capacity)) busy[id] = [st.busy, st.capacity];
+    }
+    return { queues, busy };
+  };
+  try {
+    sim = new Simulation(model, {
+      seed: opts.seed ?? 1,
+      trace: (e) => {
+        if (e.kind === 'create' && e.entity !== undefined) {
+          created++;
+          if (created > maxEntities) {
+            truncated = true;
+            throw new Stop();
+          }
+        }
+        steps.push({ ...e, ...snapshot() });
+        if (steps.length >= maxSteps) {
+          truncated = true;
+          throw new Stop();
+        }
+      },
+    });
+    sim.start(0);
+    sim.advanceTo(until);
+  } catch (e) {
+    if (!(e instanceof Stop)) error = e instanceof Error ? e.message : String(e);
+  }
+  // O estado das filas no momento do aviso pode ainda não incluir a própria entidade: acerta-se
+  // a partir do passo seguinte, que já o reflete.
+  for (let i = 0; i < steps.length - 1; i++) {
+    if (steps[i].kind === 'queue') steps[i].queues = { ...steps[i + 1].queues };
+  }
+  return { steps, error, truncated };
+}
+
+export type EntityStatus = 'in' | 'queue' | 'move' | 'gone';
+export interface EntityView {
+  id: number;
+  type: string;
+  obj: string;
+  status: EntityStatus;
+  /** Em movimento: bloco de origem. */
+  from?: string;
+  /** Passo em que mudou de estado pela última vez. */
+  changedAt: number;
+}
+
+/** Estado das entidades depois de aplicar os passos 0 … cursor − 1. */
+export function entitiesAt(steps: FlowStep[], cursor: number): Map<number, EntityView> {
+  const ents = new Map<number, EntityView>();
+  for (let i = 0; i < Math.min(cursor, steps.length); i++) applyStep(ents, steps[i], i);
+  return ents;
+}
+
+export function applyStep(ents: Map<number, EntityView>, s: FlowStep, i: number): void {
+  if (s.entity === undefined) return;
+  const cur = ents.get(s.entity);
+  const type = s.entityType ?? cur?.type ?? '';
+  switch (s.kind) {
+    case 'create':
+      ents.set(s.entity, { id: s.entity, type, obj: s.object, status: 'in', changedAt: i });
+      break;
+    case 'enter':
+      // vinda de uma ligação: guarda a origem para animar o percurso
+      ents.set(s.entity, { id: s.entity, type, obj: s.object, status: 'in', from: cur?.status === 'move' ? cur.from : undefined, changedAt: i });
+      break;
+    case 'queue':
+      ents.set(s.entity, { id: s.entity, type, obj: s.object, status: 'queue', changedAt: i });
+      break;
+    case 'seize':
+    case 'release':
+      ents.set(s.entity, { id: s.entity, type, obj: s.object, status: 'in', changedAt: cur?.changedAt ?? i });
+      break;
+    case 'leave':
+      ents.set(s.entity, { id: s.entity, type, obj: s.to ?? s.object, from: s.object, status: 'move', changedAt: i });
+      break;
+    case 'destroy':
+    case 'join':
+      ents.set(s.entity, { id: s.entity, type, obj: s.object, status: 'gone', changedAt: i });
+      break;
+  }
+}

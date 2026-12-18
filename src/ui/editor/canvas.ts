@@ -4,7 +4,9 @@
 import { selectedIds, type EditorStore } from '../../app/editorStore';
 import { addLink, addObject, autoLink, autoLinkOut, getType, insertOnLink, moveObject, objectPorts, removeLink, removeObject } from '../../app/modelOps';
 import { loadSettings } from '../../app/settings';
+import { tr } from '../../app/i18n';
 import { BASE_LIBRARY, validateModel } from '../../engine';
+import type { EntityView, FlowStep } from '../../app/flowTrace';
 
 const NS = 'http://www.w3.org/2000/svg';
 export const NODE_W = 132;
@@ -66,7 +68,23 @@ export interface Canvas {
   place(type: string, clientX?: number, clientY?: number): void;
   /** Realça a ligação debaixo do ponto (bloco a ser arrastado por cima); sem argumentos, tira o realce. */
   hoverDrop(clientX?: number, clientY?: number): void;
+  /** Verificar fluxo: entidades, filas e recursos por cima dos blocos (null para tirar). */
+  setFlowOverlay(o: FlowOverlay | null): void;
 }
+
+export interface FlowOverlay {
+  ents: Map<number, EntityView>;
+  step: FlowStep | null;
+  /** Blocos com fila e com recurso (mostram sempre o contador). */
+  queueObjs: Set<string>;
+  resObjs: Set<string>;
+  moveMs: number;
+  highlight: boolean;
+  selected: number | null;
+  onPick: (entity: number) => void;
+}
+
+const DOT_COLORS = ['#2563eb', '#16a34a', '#db2777', '#ea580c', '#7c3aed', '#0891b2', '#ca8a04', '#4b5563'];
 
 function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}): SVGElementTagNameMap[K] {
   const el = document.createElementNS(NS, tag);
@@ -94,7 +112,8 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
   const nodesLayer = svg('g');
   const tempLink = svg('path', { class: 'link temp', 'marker-end': 'url(#arrow)' });
   tempLink.style.display = 'none';
-  world.append(gridRect, linksLayer, tempLink, nodesLayer);
+  const flowLayer = svg('g', { class: 'flow-layer' });
+  world.append(gridRect, linksLayer, tempLink, nodesLayer, flowLayer);
   root.append(bg, world);
   const empty = document.createElement('div');
   empty.className = 'canvas-empty';
@@ -627,6 +646,119 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
     place(type, e.clientX, e.clientY);
   });
 
+  // --- Verificar fluxo: sobreposição
+  let flow: FlowOverlay | null = null;
+  const animStart = new Map<string, number>();
+  let raf = 0;
+  const typeColor = new Map<string, string>();
+  const colorOf = (t: string) => {
+    if (!typeColor.has(t)) typeColor.set(t, DOT_COLORS[typeColor.size % DOT_COLORS.length]);
+    return typeColor.get(t)!;
+  };
+  function linkPathEl(from: string, to: string): SVGPathElement | null {
+    const i = store.model.links.findIndex((l) => l.from === from && l.to === to);
+    return i < 0 ? null : linksLayer.querySelector<SVGPathElement>(`g.link-g[data-index="${i}"] .link`);
+  }
+  function badge(x: number, y: number, text: string, cls: string, anchorBottom: boolean, title: string): SVGGElement {
+    const g = svg('g', { class: `flow-badge ${cls}` });
+    const t = svg('text', { x: x - 7, y: anchorBottom ? y - 5 : y + 12, 'text-anchor': 'end' });
+    t.textContent = text;
+    const w = text.length * 6.6 + 10;
+    g.append(svg('rect', { x: x - w - 1, y: anchorBottom ? y - 17 : y, width: w, height: 16, rx: 8 }), t);
+    const tip = svg('title');
+    tip.textContent = title;
+    g.append(tip);
+    flowLayer.append(g);
+    // mede o texto já na página para o fundo ficar à medida
+    try {
+      const tw = t.getComputedTextLength() + 14;
+      const r = g.querySelector('rect')!;
+      r.setAttribute('width', String(tw));
+      r.setAttribute('x', String(x - tw));
+    } catch {
+      /* sem medição (testes) */
+    }
+    return g;
+  }
+  function drawFlow(): void {
+    cancelAnimationFrame(raf);
+    flowLayer.replaceChildren();
+    if (!flow) return;
+    const f = flow;
+    const now = performance.now();
+    let animating = false;
+    // bloco ativo
+    if (f.step && f.highlight) {
+      const p = pos(f.step.kind === 'leave' && f.step.to ? f.step.to : f.step.object);
+      flowLayer.append(svg('rect', { x: p.x - NODE_W / 2 - 6, y: p.y - NODE_H / 2 - 6, width: NODE_W + 12, height: NODE_H + 12, rx: 12, class: 'flow-active' }));
+    }
+    // contadores
+    for (const o of store.model.objects) {
+      const p = pos(o.id);
+      const right = p.x + NODE_W / 2;
+      if (f.queueObjs.has(o.id)) {
+        const n = f.step?.queues[o.id] ?? 0;
+        badge(right, p.y - NODE_H / 2 - 3, `${tr('fila', 'queue')} ${n}`, n ? 'queue busy' : 'queue', true, tr(`Fila_${o.id}: ${n} entidade(s)`, `Fila_${o.id}: ${n} entity(ies)`));
+      }
+      if (f.resObjs.has(o.id) && f.step) {
+        const b = f.step.busy[o.id];
+        if (b) badge(right, p.y + NODE_H / 2 + 3, `${b[0]}/${b[1]}`, b[0] >= b[1] ? 'res full' : b[0] ? 'res busy' : 'res', false, tr(`Recurso: ${b[0]} ocupado(s) de ${b[1]}`, `Resource: ${b[0]} busy of ${b[1]}`));
+      }
+    }
+    // entidades
+    const inIdx = new Map<string, number>();
+    const qIdx = new Map<string, number>();
+    for (const e of f.ents.values()) {
+      if (e.status === 'gone') continue;
+      const key = `${e.id}:${e.changedAt}`;
+      if (!animStart.has(key)) animStart.set(key, now);
+      const t = (now - animStart.get(key)!) / f.moveMs;
+      let x: number;
+      let y: number;
+      const path = (e.status === 'move' || e.from) && t < 1 ? linkPathEl(e.status === 'move' ? e.from! : e.from!, e.obj) : null;
+      if (path) {
+        const pt = path.getPointAtLength(Math.max(0, Math.min(1, t)) * path.getTotalLength());
+        x = pt.x;
+        y = pt.y;
+        animating = true;
+      } else {
+        const p = pos(e.obj);
+        if (e.status === 'queue') {
+          const k = qIdx.get(e.obj) ?? 0;
+          qIdx.set(e.obj, k + 1);
+          x = p.x - NODE_W / 2 - 12 - (k % 6) * 15;
+          y = p.y - 8 + Math.floor(k / 6) * 15;
+        } else {
+          const k = inIdx.get(e.obj) ?? 0;
+          inIdx.set(e.obj, k + 1);
+          x = p.x - NODE_W / 2 + 18 + (k % 7) * 15;
+          y = p.y + NODE_H / 2 - 9 - Math.floor(k / 7) * 15;
+        }
+      }
+      const g = svg('g', { class: `flow-dot${f.selected === e.id ? ' selected' : ''}`, transform: `translate(${x},${y})` });
+      const c = svg('circle', { r: 7 });
+      c.style.fill = colorOf(e.type);
+      const tx = svg('text', { y: 3, 'text-anchor': 'middle' });
+      tx.textContent = String(e.id);
+      const tip = svg('title');
+      tip.textContent = `${e.type} ${e.id}`;
+      g.append(c, tx, tip);
+      g.addEventListener('pointerdown', (ev) => {
+        ev.stopPropagation();
+        f.onPick(e.id);
+      });
+      flowLayer.append(g);
+    }
+    if (animating) raf = requestAnimationFrame(drawFlow);
+  }
+  function setFlowOverlay(o: FlowOverlay | null): void {
+    flow = o;
+    if (!o) animStart.clear();
+    wrap.classList.toggle('flow-on', !!o);
+    drawFlow();
+  }
+  store.subscribe(() => flow && drawFlow());
+
   function fit(): void {
     const objs = store.model.objects;
     const r = root.getBoundingClientRect();
@@ -653,5 +785,5 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
   // impedir o zoom da página inteira no iPad/iPhone durante a pinça na tela
   wrap.addEventListener('gesturestart', (e) => e.preventDefault());
 
-  return { element: wrap, fit, toWorld, isOver, place, hoverDrop: (x?: number, y?: number) => hoverDrop(x, y) };
+  return { element: wrap, fit, toWorld, isOver, place, hoverDrop: (x?: number, y?: number) => hoverDrop(x, y), setFlowOverlay };
 }

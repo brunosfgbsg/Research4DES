@@ -8,6 +8,8 @@ export interface Settings {
   autoLink: boolean;
   /** Realçar na tela os blocos por onde passam as entidades em Verificar fluxo. */
   highlightCheck: boolean;
+  /** Idioma da interface. */
+  language: 'pt' | 'en';
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -15,6 +17,7 @@ export const DEFAULT_SETTINGS: Settings = {
   checkUpdatesOnStart: true,
   autoLink: true,
   highlightCheck: true,
+  language: 'pt',
 };
 
 const STORAGE_KEY = 'r4des.settings';

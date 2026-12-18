@@ -2,6 +2,7 @@
  * Vista 3D do modelo (Three.js): o mesmo modelo do fluxo, com objetos, ligações e
  * entidades animadas. Os objetos podem usar modelos glTF e ser ajustados com pegas.
  */
+import { locale } from '../../app/i18n';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
@@ -608,7 +609,7 @@ export function create3DView(store: EditorStore, onMessage: (msg: string, isErro
     orbit.update();
     renderer.render(scene, camera);
     const unit = store.model.timeUnit ? ` ${store.model.timeUnit}` : '';
-    clock.textContent = `t = ${animator.time.toLocaleString('pt-PT', { maximumFractionDigits: 1, minimumFractionDigits: 1 })}${unit}`;
+    clock.textContent = `t = ${animator.time.toLocaleString(locale(), { maximumFractionDigits: 1, minimumFractionDigits: 1 })}${unit}`;
     if (animator.error) {
       errBox.hidden = false;
       errBox.textContent = animator.error;

@@ -1,11 +1,12 @@
 /// <reference lib="webworker" />
 // Corre as experiências e os estudos de cenários fora da thread da interface.
-import { runExperiment, runKN, runOCBA, runSequential, runStudy, type ExperimentConfig, type IterationInfo, type Model, type Point, type ScenarioResult, type SequentialOptions, type StudyDef } from '../engine';
+import { runExperiment, runTradExperiment, runKN, runOCBA, runSequential, runStudy, type ExperimentConfig, type IterationInfo, type Model, type Point, type ScenarioResult, type SequentialOptions, type StudyDef } from '../engine';
 
 export type WorkerRequest =
   | { kind?: 'experiment'; model: Model; config: ExperimentConfig }
   | { kind: 'study'; model: Model; study: StudyDef; points: Point[] }
   | { kind: 'sequential'; model: Model; study: StudyDef; initial: ScenarioResult[]; options: SequentialOptions }
+  | { kind: 'trad'; model: Model }
   | { kind: 'select'; model: Model; study: StudyDef; points: Point[]; method: 'KN' | 'OCBA'; delta: number; alpha: number; n0: number; budget: number };
 export type WorkerResponse =
   | { type: 'progress'; done: number; total: number; info?: IterationInfo }
@@ -18,7 +19,9 @@ self.onmessage = (e: MessageEvent<WorkerRequest>) => {
   try {
     const d = e.data;
     const result =
-      d.kind === 'study'
+      d.kind === 'trad'
+        ? runTradExperiment(d.model, (s, S, r, R) => progress((s - 1) * R + r, S * R))
+        : d.kind === 'study'
         ? runStudy(d.model, d.study, d.points, progress)
         : d.kind === 'sequential'
           ? runSequential(d.model, d.study, d.initial, d.options, (info, sc) =>

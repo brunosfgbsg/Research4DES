@@ -249,6 +249,8 @@ export interface Model {
   parameters?: Record<string, ParameterDef>;
   /** Estudo de cenários (fatores, objetivo, restrições e desenho). */
   study?: import('./scenarios').StudyDef;
+  /** Experiências tradicionais (cenários escritos à mão). */
+  experiment?: import('./tradExperiment').TradExperiment;
   /** Recursos globais (usados pelos blocos Processo, Ocupar e Libertar). */
   resources?: Record<string, { capacity: ValueExpr; description?: string }>;
   /** Variáveis globais e o seu valor inicial. */

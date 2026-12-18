@@ -3,6 +3,17 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.1.5 · 2026-12-18
+
+Experiências tradicionais, análise automática dos cenários, Verificar fluxo animado e inglês.
+
+- Novo botão **Experiências** na barra de cima, com os sete separadores da outra app: Parâmetros (o que variar: parâmetros, capacidades dos recursos, variáveis e propriedades dos blocos), Cenários (tabela com a Base e os cenários, duplicar, subir, descer, apagar; réplicas, duração, aquecimento, semente e confiança), Resultados (média ± semiamplitude por cenário, exportação CSV), Evoluções gráficas (barras com intervalo de confiança, linha da referência, escolha dos indicadores, incluindo indicadores por expressão), Comparação (melhor cenário por indicador, empates, t emparelhado com Bonferroni, diferenças em relação a um cenário de referência), Decisão (soma ponderada com notas 0–1, pesos a somar 100%, % de 1.º lugar nas réplicas) e AHP (escala 1/5/9, razão de consistência, ranking). Todos os cenários usam as mesmas sementes. Os resultados ficam guardados no dispositivo e há aviso quando o modelo muda.
+- Cenários: o botão passou para a barra de cima, ao lado de Correr e Experiências. Nova **Análise automática**: depois dos passos 1 e 2, ▶ Analisar tudo gera o desenho, simula, corre o ciclo sequencial e escolhe o melhor com KN; depois pode mudar o método no passo 5 e repetir só essa parte. Os cenários passam a ter nome (Cenário 1, 2, …) e o resultado final diz qual é o cenário escolhido.
+- **Verificar fluxo** mostra a simulação na própria tela: entidades a moverem-se pelas ligações, filas e recursos ocupados em cada bloco, bloco ativo realçado, controlos para recomeçar, recuar, reproduzir e avançar, velocidade, e registo por acontecimento ou por entidade.
+- Painel da direita: **Propriedades** mostra só o objeto selecionado; os dados do modelo (nome, descrição, unidade de tempo, aspeto 3D das entidades, parâmetros, recursos, variáveis e atributos) estão no separador **Modelo** (antes "Dados").
+- Definições: nova opção **Idioma** (Português / English); a interface inteira passa para inglês. Ao abrir as Definições no iPad e no iPhone já não abre logo a escolha do tema. Em Sobre fica "Design and Developed by Bruno S. Gonçalves".
+- Ajuda com uma secção sobre Experiências e Cenários; números formatados conforme o idioma; a barra de cima já não alarga a página no iPad.
+
 ## v0.1.4 · 2026-12-18
 
 Zoom, realce da ligação e Definições no iPhone.

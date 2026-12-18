@@ -1,4 +1,4 @@
-import type { ExperimentConfig, ExperimentResult, IterationInfo, Model, Point, ScenarioResult, SequentialOptions, SelectionResult, SequentialResult, StudyDef, StudyResult } from '../engine';
+import type { ExperimentConfig, ExperimentResult, IterationInfo, Model, Point, ScenarioResult, SequentialOptions, SelectionResult, SequentialResult, StudyDef, StudyResult, TradResults } from '../engine';
 import type { WorkerRequest, WorkerResponse } from './engineWorker';
 
 function inWorker<T>(req: WorkerRequest, onProgress: (done: number, total: number, info?: IterationInfo) => void): { promise: Promise<T>; cancel: () => void } {
@@ -60,4 +60,9 @@ export function runSelectionInWorker(
   onProgress: (done: number, total: number) => void,
 ) {
   return inWorker<SelectionResult>({ kind: 'select', model, study, points, ...opts }, onProgress);
+}
+
+/** Experiência tradicional (todos os cenários com as mesmas sementes) num Web Worker. */
+export function runTradInWorker(model: Model, onProgress: (done: number, total: number) => void) {
+  return inWorker<TradResults>({ kind: 'trad', model }, onProgress);
 }

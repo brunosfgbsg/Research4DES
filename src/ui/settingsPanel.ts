@@ -1,8 +1,8 @@
 import { applyTheme, saveSettings, type Settings, type Theme } from '../app/settings';
 import { applyUpdate, checkForUpdates } from '../app/updates';
 import { APP_VERSION, BUILD_TIME } from '../app/version';
+import { locale, tr } from '../app/i18n';
 
-const REPO_URL = 'https://github.com/brunosfgbsg/Research4DES';
 
 export interface SettingsPanel {
   element: HTMLElement;
@@ -14,7 +14,7 @@ function formatDate(iso: string): string {
   const d = new Date(iso);
   return Number.isNaN(d.getTime())
     ? iso
-    : d.toLocaleString('pt-PT', { dateStyle: 'medium', timeStyle: 'short' });
+    : d.toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 /** Painel lateral de definições. Cada alteração é guardada de imediato no browser. */
@@ -23,58 +23,64 @@ export function createSettingsPanel(settings: Settings): SettingsPanel {
   el.className = 'settings-overlay';
   el.hidden = true;
   el.innerHTML = `
-    <aside class="settings" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <aside class="settings" role="dialog" aria-modal="true" aria-labelledby="settings-title" tabindex="-1">
       <header>
-        <h2 id="settings-title">Definições</h2>
-        <button type="button" class="icon-btn" data-close aria-label="Fechar">✕</button>
+        <h2 id="settings-title">${tr('Definições', 'Settings')}</h2>
+        <button type="button" class="icon-btn" data-close aria-label="${tr('Fechar', 'Close')}">✕</button>
       </header>
 
       <section>
-        <h3>Aspeto</h3>
+        <h3>${tr('Aspeto', 'Appearance')}</h3>
         <label class="row">
-          <span>Tema</span>
+          <span>${tr('Tema', 'Theme')}</span>
           <select id="set-theme">
-            <option value="system">Igual ao sistema</option>
-            <option value="light">Claro</option>
-            <option value="dark">Escuro</option>
+            <option value="system">${tr('Igual ao sistema', 'Same as system')}</option>
+            <option value="light">${tr('Claro', 'Light')}</option>
+            <option value="dark">${tr('Escuro', 'Dark')}</option>
+          </select>
+        </label>
+        <label class="row">
+          <span>${tr('Idioma', 'Language')}</span>
+          <select id="set-lang">
+            <option value="pt">Português</option>
+            <option value="en">English</option>
           </select>
         </label>
       </section>
 
       <section>
-        <h3>Editor</h3>
+        <h3>${tr('Editor', 'Editor')}</h3>
         <label class="row check">
           <input type="checkbox" id="set-autolink" />
-          <span><strong>Ligação automática</strong><small>Um bloco novo liga a entrada à saída livre de um bloco existente e a saída à entrada livre do bloco mais próximo.</small></span>
+          <span><strong>${tr('Ligação automática', 'Automatic connection')}</strong><small>${tr('Um bloco novo liga a entrada à saída livre de um bloco existente e a saída à entrada livre do bloco mais próximo.', 'A new block connects its input to a free output of an existing block and its output to the free input of the nearest block.')}</small></span>
         </label>
         <label class="row check">
           <input type="checkbox" id="set-highlight" />
-          <span><strong>Realçar os blocos ao verificar o fluxo</strong><small>Mostra na tela por onde passam as entidades.</small></span>
+          <span><strong>${tr('Realçar os blocos ao verificar o fluxo', 'Highlight blocks when checking the flow')}</strong><small>${tr('Mostra na tela por onde passam as entidades.', 'Shows on the canvas where the entities go.')}</small></span>
         </label>
       </section>
 
       <section>
-        <h3>Atualizações</h3>
+        <h3>${tr('Atualizações', 'Updates')}</h3>
         <dl class="info">
-          <dt>Versão instalada</dt><dd>v${APP_VERSION}</dd>
-          <dt>Compilada em</dt><dd>${formatDate(BUILD_TIME)}</dd>
+          <dt>${tr('Versão instalada', 'Installed version')}</dt><dd>v${APP_VERSION}</dd>
+          <dt>${tr('Compilada em', 'Built on')}</dt><dd>${formatDate(BUILD_TIME)}</dd>
         </dl>
         <label class="row check">
           <input type="checkbox" id="set-auto-update" />
-          <span><strong>Verificar ao abrir a aplicação</strong></span>
+          <span><strong>${tr('Verificar ao abrir a aplicação', 'Check when the app opens')}</strong></span>
         </label>
         <div class="update-actions">
-          <button type="button" class="btn primary" id="check-updates">Verificar atualizações</button>
-          <button type="button" class="btn" id="apply-update" hidden>Atualizar</button>
+          <button type="button" class="btn primary" id="check-updates">${tr('Verificar atualizações', 'Check for updates')}</button>
+          <button type="button" class="btn" id="apply-update" hidden>${tr('Atualizar', 'Update')}</button>
         </div>
         <p class="status" id="update-status" aria-live="polite"></p>
       </section>
 
       <section>
-        <h3>Sobre</h3>
-        <p class="muted">Research4DES: simulador de eventos discretos para investigação.</p>
-        <p><a href="${REPO_URL}" target="_blank" rel="noopener">Código no GitHub</a> ·
-           <a href="${REPO_URL}/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Histórico de versões</a></p>
+        <h3>${tr('Sobre', 'About')}</h3>
+        <p class="muted">${tr('Research4DES: simulador de eventos discretos para investigação.', 'Research4DES: discrete-event simulator for research.')}</p>
+        <p class="credits">Design and Developed by Bruno S. Gonçalves</p>
       </section>
     </aside>
   `;
@@ -86,6 +92,13 @@ export function createSettingsPanel(settings: Settings): SettingsPanel {
   const status = el.querySelector<HTMLParagraphElement>('#update-status')!;
 
   themeSel.value = settings.theme;
+  const langSel = el.querySelector<HTMLSelectElement>('#set-lang')!;
+  langSel.value = settings.language;
+  langSel.addEventListener('change', () => {
+    settings.language = langSel.value === 'en' ? 'en' : 'pt';
+    saveSettings(settings);
+    location.reload();
+  });
   autoChk.checked = settings.checkUpdatesOnStart;
 
   themeSel.addEventListener('change', () => {
@@ -114,21 +127,21 @@ export function createSettingsPanel(settings: Settings): SettingsPanel {
   checkBtn.addEventListener('click', async () => {
     checkBtn.disabled = true;
     applyBtn.hidden = true;
-    status.textContent = 'A verificar…';
+    status.textContent = tr('A verificar…', 'Checking…');
     status.className = 'status';
     const result = await checkForUpdates();
     checkBtn.disabled = false;
     if (result.status === 'available') {
       pendingVersion = result.latest.version;
-      status.textContent = `Há uma versão nova: v${pendingVersion}.`;
+      status.textContent = tr(`Há uma versão nova: v${pendingVersion}.`, `A new version is available: v${pendingVersion}.`);
       status.className = 'status ok';
-      applyBtn.textContent = `Atualizar para v${pendingVersion}`;
+      applyBtn.textContent = tr(`Atualizar para v${pendingVersion}`, `Update to v${pendingVersion}`);
       applyBtn.hidden = false;
     } else if (result.status === 'up-to-date') {
-      status.textContent = `Tem a versão mais recente (v${result.current}).`;
+      status.textContent = tr(`Tem a versão mais recente (v${result.current}).`, `You have the latest version (v${result.current}).`);
       status.className = 'status ok';
     } else {
-      status.textContent = `Não foi possível verificar. ${result.message}`;
+      status.textContent = tr(`Não foi possível verificar. ${result.message}`, `Could not check. ${result.message}`);
       status.className = 'status error';
     }
   });
@@ -146,7 +159,8 @@ export function createSettingsPanel(settings: Settings): SettingsPanel {
     element: el,
     open: () => {
       el.hidden = false;
-      themeSel.focus();
+      // foca o painel (não o tema): no iPad/iPhone focar uma lista abre-a logo
+      el.querySelector<HTMLElement>('.settings')!.focus({ preventScroll: true });
     },
     close,
   };

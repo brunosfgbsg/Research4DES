@@ -7,10 +7,14 @@ import { EXAMPLE_MODELS, knownNames, type ObjectInstance } from '../../engine';
 import { download, esc } from '../util';
 import { create3DView } from '../view3d/scene3d';
 import { createCanvas } from './canvas';
-import { openFlowCheck, openHelp, openModal, openModels } from './dialogs';
+import { openHelp, openModal, openModels } from './dialogs';
+import { openFlowCheck } from './flowCheck';
+import { openExperiments } from './experimentsDialog';
 import { createInspector } from './inspector';
 import { createPalette } from './palette';
 import { createParametersPanel } from './parametersPanel';
+import { createModelInfo } from './modelInfo';
+import { tr } from '../../app/i18n';
 import { createRunPanel } from './runPanel';
 import { createStudyView } from './studyView';
 
@@ -33,7 +37,9 @@ export function mountEditor(root: HTMLElement): EditorStore {
       <button type="button" class="btn" data-act="fit" title="Ajustar a vista ao modelo">Ajustar vista</button>
       <span class="sep"></span>
       <button type="button" class="btn check" data-act="check">Verificar fluxo</button>
-      <button type="button" class="btn primary" data-act="run">▶ Correr</button>
+      <button type="button" class="btn primary" data-act="run">▶ ${tr('Correr', 'Run')}</button>
+      <button type="button" class="btn exp" data-act="experiments">${tr('Experiências', 'Experiments')}</button>
+      <button type="button" class="btn study" data-view="study">${tr('Cenários', 'Scenarios')}</button>
       <button type="button" class="btn" data-act="help">? Ajuda</button>
       <span class="toast" aria-live="polite"></span>
       <span class="model-name"></span>
@@ -43,15 +49,14 @@ export function mountEditor(root: HTMLElement): EditorStore {
       <aside class="left"></aside>
       <div class="center">
         <div class="view-switch" role="tablist">
-          <button type="button" data-view="flow" class="active">Fluxo</button>
+          <button type="button" data-view="flow" class="active">${tr('Fluxo', 'Flow')}</button>
           <button type="button" data-view="3d">3D</button>
-          <button type="button" data-view="study">Cenários</button>
         </div>
       </div>
       <aside class="right">
         <div class="tabs" role="tablist">
           <button type="button" role="tab" data-tab="props" class="active">Propriedades</button>
-          <button type="button" role="tab" data-tab="params">Dados</button>
+          <button type="button" role="tab" data-tab="params">${tr('Modelo', 'Model')}</button>
         </div>
         <div class="tab-body" data-body="props"></div>
         <div class="tab-body" data-body="params" hidden></div>
@@ -77,7 +82,11 @@ export function mountEditor(root: HTMLElement): EditorStore {
   root.querySelector('.center')!.append(view3d.element);
   const studyView = createStudyView(store, message);
   root.querySelector('.center')!.append(studyView.element);
+  let curView: 'flow' | '3d' | 'study' = 'flow';
   const showView = (v: 'flow' | '3d' | 'study') => {
+    // tocar outra vez em Cenários volta ao fluxo
+    if (v === 'study' && curView === 'study') v = 'flow';
+    curView = v;
     root.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
     canvas.element.hidden = v !== 'flow';
     view3d.element.hidden = v !== '3d';
@@ -88,7 +97,7 @@ export function mountEditor(root: HTMLElement): EditorStore {
   root.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => b.addEventListener('click', () => showView(b.dataset.view as 'flow' | '3d' | 'study')));
   root.querySelector('.left')!.append(createPalette(store, canvas));
   root.querySelector('[data-body=props]')!.append(createInspector(store, message));
-  root.querySelector('[data-body=params]')!.append(createParametersPanel(store, message));
+  root.querySelector('[data-body=params]')!.append(createModelInfo(store, message), createParametersPanel(store, message));
   const runPanel = createRunPanel(store);
 
   const showTab = (name: string) => {
@@ -133,7 +142,8 @@ export function mountEditor(root: HTMLElement): EditorStore {
     message(`Exemplo carregado: ${m.name}`);
   });
   btn('models').addEventListener('click', () => openModels(store, () => canvas.fit(), message));
-  btn('check').addEventListener('click', () => openFlowCheck(store));
+  btn('check').addEventListener('click', () => openFlowCheck(store, canvas, () => showView('flow')));
+  btn('experiments').addEventListener('click', () => openExperiments(store));
   btn('help').addEventListener('click', () => openHelp());
   btn('undo').addEventListener('click', () => store.undo());
   btn('redo').addEventListener('click', () => store.redo());
