@@ -218,4 +218,18 @@ describe('inserir e duplicar', () => {
     expect(d).toBe('Atendimento1');
     expect(m.objects.find((o: { id: string }) => o.id === d).properties).toEqual({ Recurso: 'Caixa', Duracao: 'EXPO(1.6)' });
   });
+
+  it('um bloco já ligado arrastado para outra ligação muda de sítio e o antigo fecha-se', async () => {
+    const { insertOnLink } = await import('../src/app/modelOps');
+    const { BANK_MODEL, validateModel, BASE_LIBRARY } = await import('../src/engine');
+    const m = JSON.parse(JSON.stringify(BANK_MODEL));
+    const id = addObject(m, 'Esperar', 100, 0);
+    insertOnLink(m, m.links.findIndex((l: { from: string }) => l.from === 'Chegada'), id);
+    // Chegada -> Esperar -> Atendimento -> Saida; mover Esperar para Atendimento -> Saida
+    const idx = m.links.findIndex((l: { from: string }) => l.from === 'Atendimento');
+    expect(insertOnLink(m, idx, id)).toBeNull();
+    const pairs = m.links.map((l: { from: string; to: string }) => `${l.from}>${l.to}`).sort();
+    expect(pairs).toEqual(['Atendimento>' + id, 'Chegada>Atendimento', id + '>Saida'].sort());
+    expect(validateModel(m, BASE_LIBRARY)).toEqual([]);
+  });
 });

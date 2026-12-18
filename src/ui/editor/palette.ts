@@ -62,32 +62,28 @@ export function createPalette(store: EditorStore, target: PaletteTarget): HTMLEl
       st.ghost.style.top = `${y}px`;
       st.ghost.classList.toggle('ok', target.isOver(x, y));
     };
+    const onCancel = (e: PointerEvent) => {
+      if (st && e.pointerId === st.id) end();
+    };
     const end = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
       if (st?.timer) clearTimeout(st.timer);
       st?.ghost?.remove();
       item.classList.remove('dragging');
       st = null;
     };
-    item.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
-      const touch = e.pointerType !== 'mouse';
-      st = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), touch, drag: false };
-      if (touch) {
-        st.timer = window.setTimeout(() => {
-          begin();
-          moveGhost(e.clientX, e.clientY);
-          navigator.vibrate?.(10);
-        }, 280);
-      } else e.preventDefault();
-    });
-    item.addEventListener('pointermove', (e) => {
+    // os movimentos seguem-se na janela inteira (não depende da captura do ponteiro)
+    const onMove = (e: PointerEvent) => {
       if (!st || e.pointerId !== st.id) return;
       const dx = e.clientX - st.x, dy = e.clientY - st.y;
       if (!st.drag) {
         if (Math.hypot(dx, dy) < 6) return;
         if (st.touch) {
           // movimento no sentido do scroll da paleta: deixa fazer scroll
-          const horizontal = getComputedStyle(el).display === 'flex' && getComputedStyle(el).flexDirection.startsWith('row');
+          const cs = getComputedStyle(el);
+          const horizontal = cs.display === 'flex' && cs.flexDirection.startsWith('row');
           const alongScroll = horizontal ? Math.abs(dx) > Math.abs(dy) : Math.abs(dy) > Math.abs(dx);
           if (alongScroll) {
             end();
@@ -98,16 +94,31 @@ export function createPalette(store: EditorStore, target: PaletteTarget): HTMLEl
         begin();
       }
       moveGhost(e.clientX, e.clientY);
-    });
-    item.addEventListener('pointerup', (e) => {
+    };
+    const onUp = (e: PointerEvent) => {
       if (!st || e.pointerId !== st.id) return;
       const wasDrag = st.drag;
       end();
       if (wasDrag) {
         if (target.isOver(e.clientX, e.clientY)) target.place(type, e.clientX, e.clientY);
-      } else target.place(type);
+      } else if (e.type === 'pointerup') target.place(type);
+    };
+    item.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const touch = e.pointerType !== 'mouse';
+      end();
+      st = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now(), touch, drag: false };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onCancel);
+      if (touch) {
+        st.timer = window.setTimeout(() => {
+          begin();
+          moveGhost(e.clientX, e.clientY);
+          navigator.vibrate?.(10);
+        }, 280);
+      } else e.preventDefault();
     });
-    item.addEventListener('pointercancel', end);
     // durante o arrasto com o dedo, impedir o scroll da página
     item.addEventListener('touchmove', (e) => st?.drag && e.preventDefault(), { passive: false });
     item.addEventListener('contextmenu', (e) => e.preventDefault());

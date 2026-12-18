@@ -310,11 +310,9 @@ export function create3DView(store: EditorStore, onMessage: (msg: string, isErro
       b.queueDir = dir.clone().negate();
     }
     for (const l of m.links) {
-      const a = visuals.get(l.from);
-      const b = visuals.get(l.to);
-      if (!a || !b) continue;
-      const start = a.group.position.clone();
-      const end = b.group.position.clone();
+      const lane = laneEnds(l.from, l.to, 0);
+      if (!lane) continue;
+      const { start, end } = lane;
       const len = start.distanceTo(end);
       if (len < 1e-3) continue;
       const strip = new THREE.Mesh(
@@ -402,6 +400,29 @@ export function create3DView(store: EditorStore, onMessage: (msg: string, isErro
     }
   }
 
+  /** Há ligação nos dois sentidos entre os dois blocos? */
+  function twoWay(from: string, to: string): boolean {
+    const ls = store.model.links;
+    return ls.some((l) => l.from === from && l.to === to) && ls.some((l) => l.from === to && l.to === from);
+  }
+
+  /**
+   * Extremos do caminho de uma ligação (recuados `inset` a partir do centro de cada bloco). Quando há ida e
+   * volta entre os mesmos blocos, cada sentido fica na sua faixa, desviada para a direita de quem segue.
+   */
+  function laneEnds(from: string, to: string, inset: number): { start: THREE.Vector3; end: THREE.Vector3 } | null {
+    const a = visuals.get(from);
+    const b = visuals.get(to);
+    if (!a || !b) return null;
+    const pa = a.group.position.clone();
+    const pb = b.group.position.clone();
+    const dir = pb.clone().sub(pa).setY(0);
+    if (dir.lengthSq() < 1e-6) return { start: pa, end: pb };
+    dir.normalize();
+    const off = twoWay(from, to) ? new THREE.Vector3(-dir.z, 0, dir.x).multiplyScalar(0.42) : new THREE.Vector3();
+    return { start: pa.addScaledVector(dir, inset).add(off), end: pb.addScaledVector(dir, -inset).add(off) };
+  }
+
   function positionOf(id: number, place: EntityPlace, slots: Map<string, number[]>): THREE.Vector3 | null {
     const r = entityTemplate ? 0 : 0.22;
     if (place.kind === 'transit') {
@@ -409,7 +430,8 @@ export function create3DView(store: EditorStore, onMessage: (msg: string, isErro
       const b = visuals.get(place.to);
       if (!a || !b) return null;
       const f = Math.min(1, Math.max(0, (animator.time - place.t0) / (place.t1 - place.t0)));
-      return a.outPt.clone().lerp(b.inPt, f).setY(r + 0.02);
+      const lane = twoWay(place.from, place.to) ? laneEnds(place.from, place.to, 0.95) : null;
+      return (lane ? lane.start.lerp(lane.end, f) : a.outPt.clone().lerp(b.inPt, f)).setY(r + 0.02);
     }
     const v = visuals.get(place.obj);
     if (!v) return null;

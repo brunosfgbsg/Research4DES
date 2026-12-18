@@ -2,7 +2,7 @@
  * Tela do fluxo de processo (SVG): blocos, ligações, arrastar, ligar, zoom e deslocamento.
  */
 import { selectedIds, type EditorStore } from '../../app/editorStore';
-import { addLink, addObject, autoLink, getType, insertOnLink, moveObject, objectPorts, removeLink, removeObject } from '../../app/modelOps';
+import { addLink, addObject, autoLink, autoLinkOut, getType, insertOnLink, moveObject, objectPorts, removeLink, removeObject } from '../../app/modelOps';
 import { loadSettings } from '../../app/settings';
 import { BASE_LIBRARY, validateModel } from '../../engine';
 
@@ -326,18 +326,21 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
     window.addEventListener('pointerup', onUp);
   }
 
-  /** Ligação debaixo do ponto (para inserir um bloco largado em cima dela). */
-  function linkAt(cx: number, cy: number): number | null {
+  /** Ligação debaixo do ponto (para inserir um bloco largado em cima dela), ignorando as do próprio bloco. */
+  function linkAt(cx: number, cy: number, id?: string): number | null {
     for (const el of document.elementsFromPoint(cx, cy)) {
       const g = (el as Element).closest?.<SVGGElement>('g.link-g');
-      if (g?.dataset.index) return Number(g.dataset.index);
+      if (!g?.dataset.index) continue;
+      const i = Number(g.dataset.index);
+      const l = store.model.links[i];
+      if (l && (l.from === id || l.to === id)) continue;
+      return i;
     }
     return null;
   }
 
   function tryInsert(id: string, cx: number, cy: number): boolean {
-    if (store.model.links.some((l) => l.from === id || l.to === id)) return false;
-    const idx = linkAt(cx, cy);
+    const idx = linkAt(cx, cy, id);
     if (idx === null) return false;
     const err = store.edit((m) => insertOnLink(m, idx, id));
     if (err) onMessage(err, true);
@@ -393,15 +396,19 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
     const inserted = !at && tryInsert(id, cx!, cy!);
     if (!inserted && loadSettings().autoLink) {
       let from: string | null = null;
-      store.edit((m) => void (from = autoLink(m, id, [prevSel, store.lastAdded])));
-      if (from) {
+      let to: string | null = null;
+      store.edit((m) => {
+        from = autoLink(m, id, [prevSel, store.lastAdded]);
         // ao tocar na paleta, põe o bloco novo à direita do de origem
-        if (at) {
+        if (from && at) {
           const pf = pos(from);
-          store.edit((m) => moveObject(m, id, pf.x + 200, pf.y));
+          moveObject(m, id, pf.x + 200, pf.y);
         }
-        onMessage(`${id} ligado a ${from}.`);
-      }
+        // a saída do bloco novo liga-se à entrada livre do bloco mais próximo
+        to = autoLinkOut(m, id, [from]);
+      });
+      const msg = [from ? `entrada ligada a ${from}` : '', to ? `saída ligada a ${to}` : ''].filter(Boolean).join(', ');
+      if (msg) onMessage(`${id}: ${msg}.`);
     }
     store.lastAdded = id;
     store.select({ kind: 'object', id });

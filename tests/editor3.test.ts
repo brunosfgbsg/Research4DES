@@ -66,3 +66,21 @@ describe('modelos no iCloud', () => {
     expect(Object.keys(libraryFromFile(JSON.stringify(m)))).toEqual([m.name]);
   });
 });
+
+describe('ligação automática da saída', () => {
+  it('liga a saída do bloco novo à entrada livre mais próxima', async () => {
+    const m = newModel();
+    const cr = addObject(m, 'Criar', 0, 0);
+    const el = addObject(m, 'Eliminar', 400, 0);
+    const longe = addObject(m, 'Eliminar', 2000, 0);
+    const p = addObject(m, 'Processo', 200, 0);
+    expect(autoLink(m, p, [cr])).toBe(cr);
+    const { autoLinkOut } = await import('../src/app/modelOps');
+    expect(autoLinkOut(m, p, [cr])).toBe(el);
+    expect(m.links.some((l) => l.from === p && l.to === el)).toBe(true);
+    // a entrada de el já está ligada; o outro está longe demais
+    const p2 = addObject(m, 'Processo', 300, 100);
+    expect(autoLinkOut(m, p2)).toBeNull();
+    void longe;
+  });
+});

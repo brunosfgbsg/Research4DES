@@ -109,9 +109,21 @@ export function duplicateObject(model: Model, src: Model['objects'][number]): st
 export function insertOnLink(model: Model, index: number, id: string): string | null {
   const l = model.links[index];
   if (!l || l.from === id || l.to === id) return 'Ligação inválida.';
-  if (model.links.some((x) => x.from === id || x.to === id)) return 'Só se insere numa ligação um bloco ainda sem ligações.';
   const p = objectPorts(model, id);
   if (!p.input || !p.outputs.length) return `${id} precisa de entrada e saída para ficar no meio de uma ligação.`;
+  // um bloco já ligado sai do sítio onde estava: se tinha uma entrada e uma saída, o antes e o depois voltam a ligar-se
+  const ins = model.links.filter((x) => x.to === id);
+  const outs = model.links.filter((x) => x.from === id);
+  if (ins.length || outs.length) {
+    if (ins.length === 1 && outs.length === 1 && ins[0].from !== outs[0].to) {
+      const a = ins[0];
+      const b = outs[0];
+      a.to = b.to;
+      if (b.toPort) a.toPort = b.toPort;
+      else delete a.toPort;
+    }
+    model.links = model.links.filter((x) => x.from !== id && x.to !== id);
+  }
   const { to, toPort, travelTime } = l;
   delete l.toPort;
   delete l.travelTime;
@@ -120,7 +132,7 @@ export function insertOnLink(model: Model, index: number, id: string): string | 
   if (keepPort(p.outputs, p.outputs[0])) out.fromPort = p.outputs[0];
   if (toPort) out.toPort = toPort;
   if (travelTime !== undefined) out.travelTime = travelTime;
-  model.links.splice(index + 1, 0, out);
+  model.links.splice(model.links.indexOf(l) + 1, 0, out);
   return null;
 }
 
@@ -608,5 +620,34 @@ export function autoLink(model: Model, newId: string, candidates: (string | null
     if (addLink(model, c, newId, port)) continue;
     return c;
   }
+  return null;
+}
+
+/**
+ * Ligação automática da saída de um bloco novo: liga à entrada livre do bloco mais próximo
+ * (até `maxDist`), que ainda não tenha nenhuma ligação a entrar. Devolve o bloco de destino, ou null.
+ */
+export function autoLinkOut(model: Model, newId: string, exclude: (string | null)[] = [], maxDist = 320): string | null {
+  const port = freeOutput(model, newId);
+  const me = model.objects.find((o) => o.id === newId);
+  if (port === null || !me) return null;
+  const p0 = me.position ?? { x: 0, y: 0 };
+  const free = (id: string) => {
+    try {
+      const ports = objectPorts(model, id);
+      if (!ports.input) return false;
+      const incoming = model.links.filter((l) => l.to === id);
+      if (ports.inputs.length > 1) return ports.inputs.some((ip) => !incoming.some((l) => (l.toPort ?? ports.inputs[0]) === ip));
+      return incoming.length === 0;
+    } catch {
+      return false;
+    }
+  };
+  const cands = model.objects
+    .filter((o) => o.id !== newId && !exclude.includes(o.id) && free(o.id))
+    .map((o) => ({ id: o.id, d: Math.hypot((o.position?.x ?? 0) - p0.x, (o.position?.y ?? 0) - p0.y) }))
+    .filter((c) => c.d <= maxDist)
+    .sort((a, b) => a.d - b.d);
+  for (const c of cands) if (!addLink(model, newId, c.id, port)) return c.id;
   return null;
 }

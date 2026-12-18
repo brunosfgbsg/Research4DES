@@ -3,6 +3,15 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.1.3 · 2026-12-18
+
+Ajustes pedidos ao editor e à vista 3D.
+
+- Ligação automática nos dois sentidos: além de ligar a entrada do bloco novo à saída livre do bloco selecionado (ou do último acrescentado), liga também a saída do bloco novo à entrada livre do bloco mais próximo (que ainda não tenha nenhuma ligação a entrar).
+- Arrastar para cima de uma ligação insere o bloco no meio dela, seja um bloco novo ou um bloco já ligado. Um bloco já ligado sai do sítio onde estava e, se tinha uma entrada e uma saída, o bloco de antes e o de depois voltam a ficar ligados.
+- Arrastar da paleta com o rato mais fiável (deixou de depender da captura do ponteiro).
+- Vista 3D: quando há ida e volta entre dois blocos (por exemplo um retrabalho de B para A), cada sentido tem o seu caminho, lado a lado, e as entidades seguem o caminho do seu sentido.
+
 ## v0.1.2 · 2026-12-18
 
 Funções do editor gráfico que faltavam (revisão do resumo do editor contra a app).
