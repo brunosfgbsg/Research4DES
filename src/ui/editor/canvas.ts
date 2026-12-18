@@ -64,6 +64,8 @@ export interface Canvas {
   isOver(clientX: number, clientY: number): boolean;
   /** Acrescenta um bloco no ponto do ecrã (ou ao centro), com inserção em ligação e ligação automática. */
   place(type: string, clientX?: number, clientY?: number): void;
+  /** Realça a ligação debaixo do ponto (bloco a ser arrastado por cima); sem argumentos, tira o realce. */
+  hoverDrop(clientX?: number, clientY?: number): void;
 }
 
 function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}): SVGElementTagNameMap[K] {
@@ -101,6 +103,8 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
 
   let pan = { x: 80, y: 120 };
   let zoom = 1;
+  /** Dois dedos na tela: zoom em vez de arrastar. */
+  let pinching = false;
   const applyView = () => world.setAttribute('transform', `translate(${pan.x},${pan.y}) scale(${zoom})`);
   applyView();
 
@@ -301,6 +305,7 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
     const p0 = new Map(group.map((g) => [g, { ...pos(g) }]));
     let moved = false;
     const onMove = (ev: PointerEvent) => {
+      if (pinching) return;
       const w = toWorld(ev.clientX, ev.clientY);
       let dx = w.x - start.x;
       let dy = w.y - start.y;
@@ -316,10 +321,12 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
       }
       for (const [g, p] of p0) moveObject(store.model, g, p.x + dx, p.y + dy);
       store.changed();
+      if (group.length === 1) hoverDrop(ev.clientX, ev.clientY, id);
     };
     const onUp = (ev: PointerEvent) => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      hoverDrop();
       if (moved && group.length === 1) tryInsert(id, ev.clientX, ev.clientY);
     };
     window.addEventListener('pointermove', onMove);
@@ -337,6 +344,16 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
       return i;
     }
     return null;
+  }
+
+  function hoverDrop(cx?: number, cy?: number, id?: string): void {
+    linksLayer.querySelectorAll('.drop-target').forEach((g) => g.classList.remove('drop-target'));
+    if (cx === undefined || cy === undefined) return;
+    const idx = linkAt(cx, cy, id);
+    if (idx === null) return;
+    const g = linksLayer.querySelector(`g.link-g[data-index="${idx}"]`);
+    g?.classList.add('drop-target');
+    g?.querySelector('.link')?.setAttribute('marker-end', 'url(#arrow-sel)');
   }
 
   function tryInsert(id: string, cx: number, cy: number): boolean {
@@ -504,6 +521,7 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
     const s = { x: e.clientX, y: e.clientY, px: pan.x, py: pan.y };
     wrap.classList.add('panning');
     const onMove = (ev: PointerEvent) => {
+      if (pinching) return;
       pan = { x: s.px + ev.clientX - s.x, y: s.py + ev.clientY - s.y };
       applyView();
     };
@@ -516,21 +534,82 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
     window.addEventListener('pointerup', onUp);
   });
 
+  /** Zoom à volta de um ponto do ecrã (coordenadas relativas à tela). */
+  function zoomAt(mx: number, my: number, nz: number): void {
+    nz = Math.min(3, Math.max(0.2, nz));
+    pan = { x: mx - ((mx - pan.x) * nz) / zoom, y: my - ((my - pan.y) * nz) / zoom };
+    zoom = nz;
+    applyView();
+    zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+  }
+
   root.addEventListener(
     'wheel',
     (e) => {
       e.preventDefault();
       const r = root.getBoundingClientRect();
-      const mx = e.clientX - r.left;
-      const my = e.clientY - r.top;
-      const factor = Math.exp(-e.deltaY * 0.0015);
-      const nz = Math.min(3, Math.max(0.25, zoom * factor));
-      pan = { x: mx - ((mx - pan.x) * nz) / zoom, y: my - ((my - pan.y) * nz) / zoom };
-      zoom = nz;
-      applyView();
+      // pinça no trackpad do Mac chega como roda com ctrl
+      const k = e.ctrlKey ? 0.01 : 0.0015;
+      zoomAt(e.clientX - r.left, e.clientY - r.top, zoom * Math.exp(-e.deltaY * k));
     },
     { passive: false },
   );
+
+  // pinça com dois dedos (iPad/iPhone)
+  const pts = new Map<number, { x: number; y: number }>();
+  let pinch: { d: number; z: number } | null = null;
+  const pinchInfo = () => {
+    const [a, b] = [...pts.values()];
+    const r = root.getBoundingClientRect();
+    return { d: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2 - r.left, my: (a.y + b.y) / 2 - r.top };
+  };
+  wrap.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (e.pointerType === 'mouse') return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size === 2) {
+        pinch = { d: pinchInfo().d, z: zoom };
+        pinching = true;
+        tempLink.style.display = 'none';
+      }
+    },
+    true,
+  );
+  window.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && pts.size === 2) {
+      const i = pinchInfo();
+      if (pinch.d > 10) zoomAt(i.mx, i.my, (pinch.z * i.d) / pinch.d);
+    }
+  });
+  const endPt = (e: PointerEvent) => {
+    pts.delete(e.pointerId);
+    if (pts.size < 2) pinch = null;
+    if (pts.size === 0) pinching = false;
+  };
+  window.addEventListener('pointerup', endPt);
+  window.addEventListener('pointercancel', endPt);
+
+  // botões de zoom
+  const zoomBar = document.createElement('div');
+  zoomBar.className = 'zoom-bar';
+  zoomBar.innerHTML = `<button type="button" class="btn" data-z="out" title="Afastar">−</button><span class="zoom-label">100%</span><button type="button" class="btn" data-z="in" title="Aproximar">+</button><button type="button" class="btn" data-z="fit" title="Ajustar a vista ao modelo">⤢</button>`;
+  const zoomLabel = zoomBar.querySelector<HTMLElement>('.zoom-label')!;
+  zoomBar.addEventListener('pointerdown', (e) => e.stopPropagation());
+  zoomBar.querySelectorAll<HTMLButtonElement>('[data-z]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const r = root.getBoundingClientRect();
+      if (b.dataset.z === 'fit') fit();
+      else zoomAt(r.width / 2, r.height / 2, zoom * (b.dataset.z === 'in' ? 1.25 : 0.8));
+    }),
+  );
+  zoomLabel.addEventListener('click', () => {
+    const r = root.getBoundingClientRect();
+    zoomAt(r.width / 2, r.height / 2, 1);
+  });
+  wrap.append(zoomBar);
 
   // --- largar objetos vindos da paleta
   wrap.addEventListener('dragover', (e) => {
@@ -566,9 +645,13 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
     zoom = Math.min(1.5, Math.max(0.25, Math.min(r.width / (maxX - minX), r.height / (maxY - minY))));
     pan = { x: r.width / 2 - ((minX + maxX) / 2) * zoom, y: r.height / 2 - ((minY + maxY) / 2) * zoom };
     applyView();
+    zoomLabel.textContent = `${Math.round(zoom * 100)}%`;
   }
 
   store.subscribe(render);
   render();
-  return { element: wrap, fit, toWorld, isOver, place };
+  // impedir o zoom da página inteira no iPad/iPhone durante a pinça na tela
+  wrap.addEventListener('gesturestart', (e) => e.preventDefault());
+
+  return { element: wrap, fit, toWorld, isOver, place, hoverDrop: (x?: number, y?: number) => hoverDrop(x, y) };
 }

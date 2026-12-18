@@ -3,6 +3,14 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.1.4 · 2026-12-18
+
+Zoom, realce da ligação e Definições no iPhone.
+
+- Zoom na tela do fluxo: gesto de pinça com dois dedos (iPad/iPhone), pinça no trackpad do Mac, roda do rato e botões − / + / ⤢ no canto inferior direito, com a percentagem (tocar na percentagem volta a 100%).
+- Ao arrastar um bloco (novo ou já existente) por cima de uma ligação, a ligação fica realçada a tracejado animado: se o bloco for largado ali, fica no meio dela.
+- Definições refeitas para o iPhone e o iPad: o painel fica por cima de tudo, ocupa o ecrã inteiro no iPhone, respeita as margens do ecrã (notch e barra inferior), tem cabeçalho fixo com botão de fechar maior, caixas de seleção maiores com uma explicação curta, e o tema e os botões em largura total.
+
 ## v0.1.3 · 2026-12-18
 
 Ajustes pedidos ao editor e à vista 3D.

@@ -45,11 +45,11 @@ export function createSettingsPanel(settings: Settings): SettingsPanel {
         <h3>Editor</h3>
         <label class="row check">
           <input type="checkbox" id="set-autolink" />
-          <span>Ligação automática: cada bloco novo liga-se à saída livre do bloco selecionado (ou do último acrescentado)</span>
+          <span><strong>Ligação automática</strong><small>Um bloco novo liga a entrada à saída livre de um bloco existente e a saída à entrada livre do bloco mais próximo.</small></span>
         </label>
         <label class="row check">
           <input type="checkbox" id="set-highlight" />
-          <span>Verificar fluxo: realçar os blocos durante a verificação</span>
+          <span><strong>Realçar os blocos ao verificar o fluxo</strong><small>Mostra na tela por onde passam as entidades.</small></span>
         </label>
       </section>
 
@@ -61,7 +61,7 @@ export function createSettingsPanel(settings: Settings): SettingsPanel {
         </dl>
         <label class="row check">
           <input type="checkbox" id="set-auto-update" />
-          <span>Verificar atualizações ao abrir a aplicação</span>
+          <span><strong>Verificar ao abrir a aplicação</strong></span>
         </label>
         <div class="update-actions">
           <button type="button" class="btn primary" id="check-updates">Verificar atualizações</button>

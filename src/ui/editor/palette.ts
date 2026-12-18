@@ -7,6 +7,7 @@ import { esc } from '../util';
 export interface PaletteTarget {
   isOver(clientX: number, clientY: number): boolean;
   place(type: string, clientX?: number, clientY?: number): void;
+  hoverDrop(clientX?: number, clientY?: number): void;
 }
 
 export function createPalette(store: EditorStore, target: PaletteTarget): HTMLElement {
@@ -60,12 +61,16 @@ export function createPalette(store: EditorStore, target: PaletteTarget): HTMLEl
       if (!st?.ghost) return;
       st.ghost.style.left = `${x}px`;
       st.ghost.style.top = `${y}px`;
-      st.ghost.classList.toggle('ok', target.isOver(x, y));
+      const over = target.isOver(x, y);
+      st.ghost.classList.toggle('ok', over);
+      if (over) target.hoverDrop(x, y);
+      else target.hoverDrop();
     };
     const onCancel = (e: PointerEvent) => {
       if (st && e.pointerId === st.id) end();
     };
     const end = () => {
+      if (st?.drag) target.hoverDrop();
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onCancel);

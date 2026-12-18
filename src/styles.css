@@ -91,7 +91,7 @@ a { color: var(--accent); }
   padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--accent);
 }
 
-.settings-overlay { position: fixed; inset: 0; background: rgb(0 0 0 / 0.3); display: flex; justify-content: flex-end; }
+.settings-overlay { position: fixed; inset: 0; z-index: 95; background: rgb(0 0 0 / 0.3); display: flex; justify-content: flex-end; }
 .settings {
   width: min(380px, 100%); height: 100%; overflow-y: auto;
   background: var(--surface); border-left: 1px solid var(--border); box-shadow: var(--shadow);
@@ -402,7 +402,7 @@ html, body, #app { height: 100dvh; }
 .palette-item { touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: grab; }
 .palette-item.dragging { opacity: .5; }
 .drag-ghost { position: fixed; z-index: 100; pointer-events: none; transform: translate(-50%, -50%) scale(1.05); display: flex; gap: 8px; align-items: center;
-  padding: 8px 12px; border-radius: 8px; background: var(--surface); color: var(--text); border: 2px dashed var(--muted); box-shadow: var(--shadow); font-size: 14px; opacity: .92; }
+  padding: 8px 12px; border-radius: 8px; background: var(--surface); color: var(--text); border: 2px dashed var(--muted); box-shadow: var(--shadow); font-size: 14px; opacity: .8; }
 .drag-ghost.ok { border-color: var(--accent); border-style: solid; }
 /* apagar com duplo clique */
 .del-bubble { position: absolute; z-index: 5; transform: translateX(-50%); }
@@ -488,3 +488,32 @@ html, body, #app { height: 100dvh; }
 .runlg .run-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px 12px; align-items: end; }
 .runlg .run-form .field-inline { display: flex; flex-direction: column; align-items: stretch; gap: 4px; margin: 0; }
 .runlg .run-form .field-inline input, .runlg .run-form .field-inline select { width: 100%; }
+
+/* Definições: melhor no iPhone e no iPad */
+.settings { overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  padding: max(8px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) 20px; }
+.settings header { position: sticky; top: calc(-1 * max(8px, env(safe-area-inset-top))); z-index: 1; background: var(--surface); margin: 0 -20px; padding: 0 20px; }
+.settings .icon-btn { width: 40px; height: 40px; font-size: 16px; }
+.settings .row.check { align-items: flex-start; gap: 12px; margin: 12px 0; cursor: pointer; }
+.settings .row.check input { width: 22px; height: 22px; flex: none; margin: 1px 0 0; accent-color: var(--accent); }
+.settings .row.check span { display: grid; gap: 2px; line-height: 1.35; }
+.settings .row.check strong { font-weight: 500; }
+.settings .row.check small { color: var(--muted); font-size: 13px; }
+.settings select { min-height: 36px; }
+.settings .update-actions .btn { min-height: 40px; }
+@media (max-width: 760px) {
+  .settings { width: 100%; border-left: 0; }
+  .settings .row:not(.check) { flex-wrap: wrap; }
+  .settings .row:not(.check) select { flex: 1 1 100%; font-size: 16px; }
+  .settings .update-actions .btn { flex: 1 1 auto; }
+  .settings section { padding: 14px 0; }
+}
+
+/* realce da ligação onde o bloco vai ficar */
+.link-g.drop-target .link { stroke: var(--accent); stroke-width: 4; stroke-dasharray: 8 5; animation: drop-dash .6s linear infinite; }
+.link-g.drop-target .link-hit { stroke: color-mix(in srgb, var(--accent) 22%, transparent); stroke-width: 18; }
+@keyframes drop-dash { to { stroke-dashoffset: -13; } }
+/* zoom da tela */
+.zoom-bar { position: absolute; right: 10px; bottom: 10px; z-index: 3; display: flex; align-items: center; gap: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 3px; box-shadow: 0 1px 3px rgb(0 0 0 / .08); }
+.zoom-bar .btn { min-width: 34px; height: 32px; padding: 0 8px; font-size: 17px; border: 0; }
+.zoom-label { min-width: 46px; text-align: center; font-size: 12px; color: var(--muted); cursor: pointer; font-variant-numeric: tabular-nums; }
