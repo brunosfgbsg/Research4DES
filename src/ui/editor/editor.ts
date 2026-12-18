@@ -2,11 +2,12 @@
  * Editor do modelo: barra de ferramentas, paleta, tela e painel lateral com separadores.
  */
 import { EditorStore } from '../../app/editorStore';
-import { newModel, parseModel, removeLink, removeObject } from '../../app/modelOps';
-import { EXAMPLE_MODELS, knownNames } from '../../engine';
+import { duplicateObject, newModel, parseModel, removeLink, removeObject } from '../../app/modelOps';
+import { EXAMPLE_MODELS, knownNames, type ObjectInstance } from '../../engine';
 import { download, esc } from '../util';
 import { create3DView } from '../view3d/scene3d';
 import { createCanvas } from './canvas';
+import { openFlowCheck, openHelp, openModels } from './dialogs';
 import { createInspector } from './inspector';
 import { createPalette } from './palette';
 import { createParametersPanel } from './parametersPanel';
@@ -20,6 +21,7 @@ export function mountEditor(root: HTMLElement): EditorStore {
       <button type="button" class="btn" data-act="new">Novo</button>
       <button type="button" class="btn" data-act="open">Abrir…</button>
       <button type="button" class="btn" data-act="save">Guardar</button>
+      <button type="button" class="btn" data-act="models">Modelos…</button>
       <select class="btn" data-act="example" aria-label="Exemplos">
         <option value="">Exemplos…</option>
         ${EXAMPLE_MODELS.map((m, i) => `<option value="${i}">${esc(m.name)}</option>`).join('')}
@@ -29,7 +31,9 @@ export function mountEditor(root: HTMLElement): EditorStore {
       <button type="button" class="btn" data-act="redo" title="Refazer (⇧⌘Z)">↷</button>
       <button type="button" class="btn" data-act="fit" title="Ajustar a vista ao modelo">Ajustar vista</button>
       <span class="sep"></span>
+      <button type="button" class="btn check" data-act="check">Verificar fluxo</button>
       <button type="button" class="btn primary" data-act="run">▶ Correr</button>
+      <button type="button" class="btn" data-act="help">? Ajuda</button>
       <span class="toast" aria-live="polite"></span>
       <span class="model-name"></span>
       <input type="file" accept=".json,application/json" hidden>
@@ -130,6 +134,9 @@ export function mountEditor(root: HTMLElement): EditorStore {
     if (!view3d.element.hidden) view3d.frame();
     message(`Exemplo carregado: ${m.name}`);
   });
+  btn('models').addEventListener('click', () => openModels(store, () => canvas.fit(), message));
+  btn('check').addEventListener('click', () => openFlowCheck(store));
+  btn('help').addEventListener('click', () => openHelp());
   btn('undo').addEventListener('click', () => store.undo());
   btn('redo').addEventListener('click', () => store.redo());
   btn('fit').addEventListener('click', () => (view3d.element.hidden ? canvas.fit() : view3d.frame()));
@@ -155,6 +162,7 @@ export function mountEditor(root: HTMLElement): EditorStore {
   sync();
 
   // Teclado
+  let clipboard: ObjectInstance | null = null;
   document.addEventListener('keydown', (e) => {
     const t = e.target as HTMLElement;
     if (t.closest('input, textarea, select, [contenteditable]')) return;
@@ -172,9 +180,27 @@ export function mountEditor(root: HTMLElement): EditorStore {
       e.preventDefault();
       if (s.kind === 'object') store.edit((m) => removeObject(m, s.id));
       else store.edit((m) => removeLink(m, s.index));
+    } else if (mod && e.key.toLowerCase() === 'c') {
+      const s = store.selection;
+      if (s?.kind !== 'object') return;
+      clipboard = JSON.parse(JSON.stringify(store.model.objects.find((o) => o.id === s.id) ?? null));
+      if (clipboard) message(`Copiado: ${clipboard.id}`);
+    } else if (mod && (e.key.toLowerCase() === 'v' || e.key.toLowerCase() === 'd')) {
+      const src = e.key.toLowerCase() === 'd' ? store.model.objects.find((o) => store.selection?.kind === 'object' && o.id === store.selection.id) : clipboard;
+      if (!src) return;
+      e.preventDefault();
+      let id = '';
+      store.edit((m) => void (id = duplicateObject(m, src)));
+      store.select({ kind: 'object', id });
     } else if (e.key === 'Escape') {
       store.select(null);
     }
+  });
+
+  // Ao entrar num campo, o valor fica todo selecionado (exceto nas expressões)
+  root.addEventListener('focusin', (e) => {
+    const t = e.target as HTMLInputElement;
+    if (t.tagName === 'INPUT' && ['text', 'number', ''].includes(t.type) && !t.closest('.expr-input')) setTimeout(() => t.select(), 0);
   });
 
   requestAnimationFrame(() => canvas.fit());

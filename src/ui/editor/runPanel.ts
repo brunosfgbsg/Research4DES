@@ -3,7 +3,8 @@
  */
 import type { EditorStore } from '../../app/editorStore';
 import { runInWorker } from '../../app/runner';
-import { BASE_LIBRARY, validateModel, type ExperimentConfig, type ExperimentResult } from '../../engine';
+import { BASE_LIBRARY, meanSeries, validateModel, type ExperimentConfig, type ExperimentResult } from '../../engine';
+import { renderSeriesChart, seriesLabel, type ChartState } from './charts';
 import { download, esc, fmtNum } from '../util';
 
 const STAT_LABELS: Record<string, string> = {
@@ -105,7 +106,7 @@ export function createRunPanel(store: EditorStore): RunPanel {
     status.className = 'status';
     status.textContent = 'A correr…';
     try {
-      last = await runInWorker(JSON.parse(JSON.stringify(model)), settings, (d, t) => (status.textContent = `Réplica ${d} de ${t}…`));
+      last = await runInWorker(JSON.parse(JSON.stringify(model)), { ...settings, seriesPoints: 200 }, (d, t) => (status.textContent = `Réplica ${d} de ${t}…`));
       status.className = 'status ok';
       status.textContent = `${settings.replications} réplicas em ${(last.elapsedMs / 1000).toFixed(1)} s.`;
       renderResults(last);
@@ -127,6 +128,9 @@ export function createRunPanel(store: EditorStore): RunPanel {
     }
     const pct = Math.round((r.config.confidence ?? 0.95) * 100);
     box.innerHTML = `
+      <div class="results-tabs" role="tablist"><button type="button" data-rt="t" class="active">Tabelas</button><button type="button" data-rt="g">Gráficos</button></div>
+      <div data-rb="g" hidden></div>
+      <div data-rb="t">
       <table class="results compact">
         <thead><tr><th>Estatística</th><th>Média</th><th>± IC ${pct}%</th></tr></thead>
         ${[...groups.entries()]
@@ -141,12 +145,72 @@ export function createRunPanel(store: EditorStore): RunPanel {
           )
           .join('')}
       </table>
-      <button type="button" class="btn small-btn" id="csv">Exportar réplicas (CSV)</button>`;
+      <button type="button" class="btn small-btn" id="csv">Exportar réplicas (CSV)</button>
+      </div>`;
+    box.querySelectorAll<HTMLButtonElement>('[data-rt]').forEach((b) =>
+      b.addEventListener('click', () => {
+        box.querySelectorAll<HTMLButtonElement>('[data-rt]').forEach((x) => x.classList.toggle('active', x === b));
+        box.querySelectorAll<HTMLElement>('[data-rb]').forEach((x) => (x.hidden = x.dataset.rb !== b.dataset.rt));
+      }),
+    );
+    renderCharts(r, box.querySelector<HTMLElement>('[data-rb=g]')!);
     box.querySelector('#csv')!.addEventListener('click', () => {
       const keys = Object.keys(r.summary);
       const lines = [['Replica', ...keys].join(';'), ...r.replications.map((rep, i) => [i + 1, ...keys.map((k) => String(rep[k]).replace('.', ','))].join(';'))];
       download(`${store.model.name.replace(/[^\p{L}\p{N}_-]+/gu, '_')}-resultados.csv`, lines.join('\n'), 'text/csv');
     });
+  }
+
+  let chartState: ChartState = { name: 'Sistema.EmSistema', showReps: false, w: 5 };
+
+  function renderCharts(r: ExperimentResult, gbox: HTMLElement): void {
+    const series = r.series;
+    if (!series) {
+      gbox.innerHTML = '<p class="muted small">Sem séries nesta experiência.</p>';
+      return;
+    }
+    const names = Object.keys(series.values);
+    if (!names.includes(chartState.name)) chartState = { ...chartState, name: names[0] };
+    gbox.innerHTML = `
+      <div class="chart-controls">
+        <select data-c="name" aria-label="Série">${names.map((n) => `<option value="${esc(n)}">${esc(seriesLabel(n))}</option>`).join('')}</select>
+        <div class="row">
+          <label><input type="checkbox" data-c="reps" ${chartState.showReps ? 'checked' : ''}> cada réplica</label>
+          <label>janela de Welch w <input type="number" data-c="w" min="1" max="99" step="1" value="${chartState.w}" style="width:60px"></label>
+        </div>
+      </div>
+      <div class="chart-wrap"></div>
+      <div class="row-btns"><button type="button" class="btn small-btn" data-c="big">⤢ Ampliar</button>
+      <button type="button" class="btn small-btn" data-c="csv">Exportar séries (CSV)</button></div>`;
+    gbox.querySelector('[data-c=big]')!.addEventListener('click', () => {
+      document.querySelector('.chart-modal')?.remove();
+      const modal = document.createElement('div');
+      modal.className = 'chart-modal';
+      modal.innerHTML = `<div class="chart-modal-box"><div class="fx-head"><strong>${esc(seriesLabel(chartState.name))}</strong><button type="button" class="icon-btn small" aria-label="Fechar">✕</button></div><div class="chart-wrap"></div></div>`;
+      modal.addEventListener('click', (e) => {
+        if (e.target === modal || (e.target as HTMLElement).closest('.icon-btn')) modal.remove();
+      });
+      document.body.append(modal);
+      renderSeriesChart(modal.querySelector<HTMLElement>('.chart-wrap')!, series, r.config.warmup ?? 0, chartState, store.model.timeUnit ?? '');
+    });
+    const sel = gbox.querySelector<HTMLSelectElement>('[data-c=name]')!;
+    sel.value = chartState.name;
+    const wrap = gbox.querySelector<HTMLElement>('.chart-wrap')!;
+    const draw = () => renderSeriesChart(wrap, series, r.config.warmup ?? 0, chartState, store.model.timeUnit ?? '');
+    sel.addEventListener('change', () => ((chartState = { ...chartState, name: sel.value }), draw()));
+    gbox.querySelector<HTMLInputElement>('[data-c=reps]')!.addEventListener('change', (e) => ((chartState = { ...chartState, showReps: (e.target as HTMLInputElement).checked }), draw()));
+    gbox.querySelector<HTMLInputElement>('[data-c=w]')!.addEventListener('change', (e) => {
+      const w = Math.round(Number((e.target as HTMLInputElement).value));
+      if (w >= 1) chartState = { ...chartState, w };
+      draw();
+    });
+    gbox.querySelector('[data-c=csv]')!.addEventListener('click', () => {
+      const n = series.values[names[0]][0]?.length ?? 0;
+      const head = ['Tempo', ...names.map((k) => `${k} (média)`)];
+      const rows = Array.from({ length: n }, (_, i) => [((i + 1) * series.every).toString(), ...names.map((k) => String(meanSeries(series.values[k])[i]))].map((x) => x.replace('.', ',')).join(';'));
+      download(`${store.model.name.replace(/[^\p{L}\p{N}_-]+/gu, '_')}-series.csv`, [head.join(';'), ...rows].join('\n'), 'text/csv');
+    });
+    draw();
   }
 
   return { element: el, run: () => void run() };

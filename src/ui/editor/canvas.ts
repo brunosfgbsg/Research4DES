@@ -2,7 +2,7 @@
  * Tela do fluxo de processo (SVG): blocos, ligações, arrastar, ligar, zoom e deslocamento.
  */
 import type { EditorStore } from '../../app/editorStore';
-import { addLink, addObject, getType, moveObject, objectPorts } from '../../app/modelOps';
+import { addLink, addObject, getType, insertOnLink, moveObject, objectPorts } from '../../app/modelOps';
 
 const NS = 'http://www.w3.org/2000/svg';
 export const NODE_W = 132;
@@ -156,6 +156,7 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
       const d = linkPath(x1, y1, b.x - NODE_W / 2, y2, an.side);
       const selected = sel?.kind === 'link' && sel.index === i;
       const g = svg('g', { class: `link-g${selected ? ' selected' : ''}` });
+      g.dataset.index = String(i);
       const hit = svg('path', { d, class: 'link-hit' });
       const p = svg('path', { d, class: 'link', 'marker-end': selected ? 'url(#arrow-sel)' : 'url(#arrow)' });
       g.append(hit, p);
@@ -268,12 +269,31 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
       moveObject(store.model, id, x, y);
       store.changed();
     };
-    const onUp = () => {
+    const onUp = (ev: PointerEvent) => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      if (moved) tryInsert(id, ev.clientX, ev.clientY);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+  }
+
+  /** Ligação debaixo do ponto (para inserir um bloco largado em cima dela). */
+  function linkAt(cx: number, cy: number): number | null {
+    for (const el of document.elementsFromPoint(cx, cy)) {
+      const g = (el as Element).closest?.<SVGGElement>('g.link-g');
+      if (g?.dataset.index) return Number(g.dataset.index);
+    }
+    return null;
+  }
+
+  function tryInsert(id: string, cx: number, cy: number): void {
+    if (store.model.links.some((l) => l.from === id || l.to === id)) return;
+    const idx = linkAt(cx, cy);
+    if (idx === null) return;
+    const err = store.edit((m) => insertOnLink(m, idx, id));
+    if (err) onMessage(err, true);
+    else onMessage(`${id} inserido na ligação.`);
   }
 
   // --- criar ligações
@@ -365,6 +385,7 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
       id = addObject(m, type, Math.round(w.x / 10) * 10, Math.round(w.y / 10) * 10);
     });
     store.select({ kind: 'object', id });
+    tryInsert(id, e.clientX, e.clientY);
   });
 
   function fit(): void {

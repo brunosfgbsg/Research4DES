@@ -91,6 +91,39 @@ export function addObject(model: Model, type: string, x: number, y: number): str
   return id;
 }
 
+/** Cria uma cópia de um objeto (mesmas propriedades), um pouco ao lado. Devolve o nome novo. */
+export function duplicateObject(model: Model, src: Model['objects'][number]): string {
+  const base = src.id.replace(/\d+$/, '') || src.type;
+  const id = uniqueId(model, base);
+  const p = src.position ?? { x: 0, y: 0 };
+  const copy = JSON.parse(JSON.stringify({ ...src, id })) as Model['objects'][number];
+  copy.position = { ...p, x: p.x + 40, y: p.y + 40 };
+  model.objects.push(copy);
+  return id;
+}
+
+/**
+ * Insere um objeto sem ligações no meio de uma ligação: A → B passa a A → X → B.
+ * Devolve uma mensagem de erro, ou null.
+ */
+export function insertOnLink(model: Model, index: number, id: string): string | null {
+  const l = model.links[index];
+  if (!l || l.from === id || l.to === id) return 'Ligação inválida.';
+  if (model.links.some((x) => x.from === id || x.to === id)) return 'Só se insere numa ligação um bloco ainda sem ligações.';
+  const p = objectPorts(model, id);
+  if (!p.input || !p.outputs.length) return `${id} precisa de entrada e saída para ficar no meio de uma ligação.`;
+  const { to, toPort, travelTime } = l;
+  delete l.toPort;
+  delete l.travelTime;
+  l.to = id;
+  const out: Model['links'][number] = { from: id, to };
+  if (keepPort(p.outputs, p.outputs[0])) out.fromPort = p.outputs[0];
+  if (toPort) out.toPort = toPort;
+  if (travelTime !== undefined) out.travelTime = travelTime;
+  model.links.splice(index + 1, 0, out);
+  return null;
+}
+
 export function removeObject(model: Model, id: string): void {
   model.objects = model.objects.filter((o) => o.id !== id);
   model.links = model.links.filter((l) => l.from !== id && l.to !== id);

@@ -3,6 +3,18 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.0.8 · 2026-12-18
+
+Funções do editor, gráficos e ajuda.
+
+- Gráficos ao longo do tempo (separador Gráficos dos resultados): entidades no sistema, cada fila e cada recurso; média das réplicas, cada réplica (opcional), média móvel de Welch com janela w ajustável e o fim do aquecimento marcado; cursor com valores, janela ampliada e exportação das séries em CSV. O motor recolhe as médias de cada intervalo sem mudar os resultados.
+- Verificar fluxo (botão amarelo): lista os problemas do modelo (toque para ir ao bloco) ou segue as primeiras entidades, em "Tudo" ou "Por entidade" com o percurso de cada uma realçado na tela.
+- Ajuda: primeiros passos, todos os blocos com as suas propriedades, todas as funções das expressões, leitura dos resultados e método de Welch.
+- Modelos guardados no dispositivo (Modelos…): guardar, abrir e apagar vários modelos.
+- Largar um bloco ainda sem ligações em cima de uma ligação insere-o no meio. Copiar, colar e duplicar blocos (⌘C, ⌘V, ⌘D).
+- Ao entrar num campo, o valor fica todo selecionado (exceto nas expressões).
+- iPad e iPhone: margens para as zonas seguras do ecrã, barra de ferramentas com deslocamento, e no iPhone ao alto a paleta passa a uma faixa no topo e o painel lateral fica em baixo.
+
 ## v0.0.7 · 2026-12-18
 
 Blocos de espera, sinais, sincronização e lotes.

@@ -202,3 +202,20 @@ describe('acrescentar blocos', () => {
     expect(runReplication(m, { length: 100, seed: 1 })['Sistema.Saidas']).toBeGreaterThan(0);
   });
 });
+
+describe('inserir e duplicar', () => {
+  it('largar um bloco sem ligações numa ligação insere-o no meio', async () => {
+    const { addObject, insertOnLink, duplicateObject } = await import('../src/app/modelOps');
+    const { BANK_MODEL, validateModel, BASE_LIBRARY } = await import('../src/engine');
+    const m = JSON.parse(JSON.stringify(BANK_MODEL));
+    const id = addObject(m, 'Esperar', 100, 0);
+    const idx = m.links.findIndex((l: { from: string }) => l.from === 'Chegada');
+    expect(insertOnLink(m, idx, id)).toBeNull();
+    expect(m.links.slice(0, 2)).toEqual([{ from: 'Chegada', to: id }, { from: id, to: 'Atendimento' }]);
+    expect(validateModel(m, BASE_LIBRARY)).toEqual([]);
+    expect(insertOnLink(m, 0, id)).toMatch(/Ligação inválida|sem ligações/);
+    const d = duplicateObject(m, m.objects.find((o: { id: string }) => o.id === 'Atendimento'));
+    expect(d).toBe('Atendimento1');
+    expect(m.objects.find((o: { id: string }) => o.id === d).properties).toEqual({ Recurso: 'Caixa', Duracao: 'EXPO(1.6)' });
+  });
+});

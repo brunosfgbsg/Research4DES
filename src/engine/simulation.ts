@@ -54,6 +54,8 @@ export interface TraceEvent {
   kind: 'create' | 'enter' | 'leave' | 'seize' | 'release' | 'destroy' | 'queue' | 'join';
   object: string;
   entity?: number;
+  /** Tipo da entidade. */
+  entityType?: string;
   /** Em 'leave': objeto de destino e instante de chegada (há tempo de deslocação). */
   to?: string;
   arrive?: number;
@@ -72,6 +74,14 @@ export interface ReplicationOptions {
   warmup?: number;
   library?: ObjectTypeDef[];
   trace?: (e: TraceEvent) => void;
+  /** Séries ao longo do tempo: média de cada intervalo de amplitude `every`. */
+  seriesEvery?: number;
+}
+
+/** Séries de uma réplica: nome → média em cada intervalo [kΔ, (k+1)Δ]. */
+export interface ReplicationSeries {
+  every: number;
+  values: Record<string, number[]>;
 }
 
 /** Resultados de uma réplica: nome da estatística → valor. */
@@ -197,6 +207,7 @@ export class Simulation {
     if (errors.length > 0) throw new Error(`Modelo inválido:\n- ${errors.join('\n- ')}`);
     this.model = model;
     this.trace = opts.trace;
+    this.seriesEvery = opts.seriesEvery && opts.seriesEvery > 0 ? opts.seriesEvery : 0;
 
     this.params = {};
     for (const [name, def] of Object.entries(model.parameters ?? {})) this.params[name] = def.default;
@@ -253,6 +264,31 @@ export class Simulation {
 
   private started = false;
   private warmup = 0;
+  private seriesEvery = 0;
+  private series: Record<string, number[]> = {};
+  private seriesLast = new Map<string, number>();
+  private samples = 0;
+
+  /** Séries recolhidas (pedidas com seriesEvery). */
+  getSeries(): ReplicationSeries | undefined {
+    return this.seriesEvery > 0 ? { every: this.seriesEvery, values: this.series } : undefined;
+  }
+
+  private sampleSeries(): void {
+    const t = this.now;
+    const sources: [string, TimeWeighted][] = [['Sistema.EmSistema', this.wip]];
+    for (const q of this.queues.values()) sources.push([q.name, q.length]);
+    for (const r of this.resources.values()) if (r.queues.size || r.busy || !r.owner) sources.push([`${r.name}.Ocupados`, r.busyTW]);
+    for (const [name, tw] of sources) {
+      const now = tw.integral(t);
+      const prev = this.seriesLast.get(name) ?? 0;
+      this.seriesLast.set(name, now);
+      const arr = (this.series[name] ??= new Array(this.samples).fill(0));
+      arr.push((now - prev) / this.seriesEvery);
+    }
+    this.samples++;
+    for (const arr of Object.values(this.series)) while (arr.length < this.samples) arr.push(0);
+  }
 
   /** Prepara a réplica (eventos iniciais e fim do aquecimento). Chamado por run() ou pela animação. */
   start(warmup = 0): void {
@@ -264,6 +300,13 @@ export class Simulation {
       if (start) this.calendar.schedule(0, () => this.execute({ entity: null, obj: o, frames: [{ steps: start, i: 0 }] }));
     }
     if (warmup > 0) this.calendar.schedule(warmup, () => this.resetStatistics(), -1);
+    if (this.seriesEvery > 0) {
+      const tick = (k: number) => this.calendar.schedule(k * this.seriesEvery, () => {
+        this.sampleSeries();
+        tick(k + 1);
+      }, 10);
+      tick(1);
+    }
   }
 
   /** Processa todos os eventos até ao instante t (inclusive) e avança o relógio para t. */
@@ -696,7 +739,7 @@ export class Simulation {
   }
 
   private emit(kind: TraceEvent['kind'], obj: ObjRuntime, entity?: Entity | null): void {
-    this.trace?.({ time: this.now, kind, object: obj.id, entity: entity?.id });
+    this.trace?.({ time: this.now, kind, object: obj.id, entity: entity?.id, entityType: entity?.type });
   }
 
   private resume(token: Token): void {
@@ -1038,7 +1081,7 @@ export class Simulation {
     const target = this.objects.get(link.to)!;
     const travel = link.travelTime === undefined ? 0 : Math.max(0, this.evalNum(link.travelTime, obj, token.entity));
     obj.st.exited++;
-    this.trace?.({ time: this.now, kind: 'leave', object: obj.id, entity: token.entity.id, to: target.id, arrive: this.now + travel });
+    this.trace?.({ time: this.now, kind: 'leave', object: obj.id, entity: token.entity.id, entityType: token.entity.type, to: target.id, arrive: this.now + travel });
     const arrive = () => {
       token.obj = target;
       token.port = link.toPort;
@@ -1080,6 +1123,13 @@ export class Simulation {
 /** Corre uma réplica (atalho). */
 export function runReplication(model: Model, opts: ReplicationOptions): ReplicationResult {
   return new Simulation(model, opts).run(opts.length, opts.warmup ?? 0);
+}
+
+/** Corre uma réplica e devolve também as séries ao longo do tempo. */
+export function runReplicationWithSeries(model: Model, opts: ReplicationOptions & { seriesEvery: number }): { result: ReplicationResult; series: ReplicationSeries } {
+  const sim = new Simulation(model, opts);
+  const result = sim.run(opts.length, opts.warmup ?? 0);
+  return { result, series: sim.getSeries()! };
 }
 
 function truthy(v: Value): boolean {

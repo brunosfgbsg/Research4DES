@@ -37,6 +37,8 @@ export class Tally {
 /** Estatística ponderada no tempo (ex.: número em fila, unidades ocupadas). */
 export class TimeWeighted {
   private area = 0;
+  /** Área acumulada desde o início, que o aquecimento não apaga (para as séries ao longo do tempo). */
+  private cum = 0;
   private lastTime: number;
   private startTime: number;
   value: number;
@@ -50,7 +52,9 @@ export class TimeWeighted {
   }
 
   update(value: number, time: number): void {
-    this.area += this.value * (time - this.lastTime);
+    const inc = this.value * (time - this.lastTime);
+    this.area += inc;
+    this.cum += inc;
     this.lastTime = time;
     this.value = value;
     if (value > this.max) this.max = value;
@@ -66,8 +70,14 @@ export class TimeWeighted {
     return (this.area + this.value * (time - this.lastTime)) / span;
   }
 
+  /** Integral do valor desde o início até `time`. */
+  integral(time: number): number {
+    return this.cum + this.value * (time - this.lastTime);
+  }
+
   /** Recomeça a contagem (fim do período de aquecimento), mantendo o valor atual. */
   reset(time: number): void {
+    this.cum += this.value * (time - this.lastTime);
     this.area = 0;
     this.lastTime = time;
     this.startTime = time;
