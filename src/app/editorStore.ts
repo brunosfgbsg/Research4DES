@@ -1,7 +1,7 @@
 /**
  * Estado do editor: modelo atual, seleção, desfazer/refazer e gravação automática.
  */
-import { MMC_MODEL, type Model } from '../engine';
+import { BANK_MODEL, type Model } from '../engine';
 import { parseModel } from './modelOps';
 
 export type Selection = { kind: 'object'; id: string } | { kind: 'link'; index: number } | null;
@@ -21,7 +21,7 @@ export class EditorStore {
 
   constructor(storage: Pick<Storage, 'getItem' | 'setItem'> | null = typeof localStorage !== 'undefined' ? localStorage : null) {
     this.storage = storage;
-    this.model = this.restore() ?? clone(MMC_MODEL);
+    this.model = this.restore() ?? clone(BANK_MODEL);
   }
 
   subscribe(fn: Listener): () => void {

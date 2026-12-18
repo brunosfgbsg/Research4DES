@@ -3,7 +3,7 @@
  */
 import { EditorStore } from '../../app/editorStore';
 import { newModel, parseModel, removeLink, removeObject } from '../../app/modelOps';
-import { EXAMPLE_MODELS } from '../../engine';
+import { EXAMPLE_MODELS, knownNames } from '../../engine';
 import { download, esc } from '../util';
 import { create3DView } from '../view3d/scene3d';
 import { createCanvas } from './canvas';
@@ -45,7 +45,7 @@ export function mountEditor(root: HTMLElement): EditorStore {
       <aside class="right">
         <div class="tabs" role="tablist">
           <button type="button" role="tab" data-tab="props" class="active">Propriedades</button>
-          <button type="button" role="tab" data-tab="params">Parâmetros</button>
+          <button type="button" role="tab" data-tab="params">Dados</button>
           <button type="button" role="tab" data-tab="run">Correr</button>
         </div>
         <div class="tab-body" data-body="props"></div>
@@ -53,7 +53,9 @@ export function mountEditor(root: HTMLElement): EditorStore {
         <div class="tab-body" data-body="run" hidden></div>
       </aside>
     </div>
-    <datalist id="r4des-params"></datalist>`;
+    <datalist id="r4des-params"></datalist>
+    <datalist id="r4des-attrs"></datalist>
+    <datalist id="r4des-targets"></datalist>`;
 
   const toast = root.querySelector<HTMLSpanElement>('.toast')!;
   let toastTimer = 0;
@@ -142,9 +144,12 @@ export function mountEditor(root: HTMLElement): EditorStore {
     btn('undo').disabled = !store.canUndo;
     btn('redo').disabled = !store.canRedo;
     modelName.textContent = store.model.name;
-    datalist.innerHTML = Object.keys(store.model.parameters ?? {})
-      .map((p) => `<option value="${esc(p)}"></option>`)
-      .join('');
+    const opts = (xs: Iterable<string>) => [...new Set(xs)].map((p) => `<option value="${esc(p)}"></option>`).join('');
+    datalist.innerHTML = opts(Object.keys(store.model.parameters ?? {}));
+    const known = knownNames(store.model);
+    const attrs = [...known.values].filter((n) => !(n in (store.model.parameters ?? {})) && !known.variables.has(n));
+    root.querySelector('#r4des-attrs')!.innerHTML = opts(attrs);
+    root.querySelector('#r4des-targets')!.innerHTML = opts([...known.variables, ...attrs.filter((a) => a !== 'createTime' && a !== 'entityType')]);
   };
   store.subscribe(sync);
   sync();

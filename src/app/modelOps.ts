@@ -5,13 +5,17 @@
 import {
   BASE_LIBRARY,
   copyType,
+  hasInput,
+  instanceProps,
   MODEL_FORMAT,
+  outputPorts,
   MODEL_FORMAT_VERSION,
   resolveType,
   typeMap,
   type Model,
   type ObjectTypeDef,
   type ParameterDef,
+  type PropValue,
   type PropertyDef,
   type Step,
   type ResolvedType,
@@ -34,8 +38,15 @@ export function availableTypes(model: Model): string[] {
 /** Um tipo aceita entidades se tiver processo OnEntered; envia se o processo tiver transfer. */
 export function ports(model: Model, typeName: string): { input: boolean; output: boolean } {
   const t = getType(model, typeName);
-  const hasTransfer = JSON.stringify(t.processes).includes('"transfer"');
-  return { input: !!t.processes.OnEntered, output: hasTransfer };
+  return { input: hasInput(t), output: outputPorts(t, instanceProps(t, { id: '', type: typeName })).length > 0 };
+}
+
+/** Entrada e nomes das saídas de um objeto concreto (o Decidir tem uma saída por ramo). */
+export function objectPorts(model: Model, id: string): { input: boolean; outputs: string[] } {
+  const obj = model.objects.find((o) => o.id === id);
+  if (!obj) return { input: false, outputs: [] };
+  const t = getType(model, obj.type);
+  return { input: hasInput(t), outputs: outputPorts(t, instanceProps(t, obj)) };
 }
 
 const ID_RE = /^[\p{L}_][\p{L}\p{N}_]*$/u;
@@ -52,9 +63,26 @@ export function uniqueId(model: Model, base: string): string {
   }
 }
 
+/**
+ * Acrescenta um objeto. Um bloco que precisa de recurso fica logo com um: o Processo cria
+ * o seu próprio (como no Arena); o Ocupar e o Libertar usam o primeiro recurso do modelo.
+ */
 export function addObject(model: Model, type: string, x: number, y: number): string {
   const id = uniqueId(model, type);
-  model.objects.push({ id, type, position: { x: Math.round(x), y: Math.round(y) } });
+  const obj: Model['objects'][number] = { id, type, position: { x: Math.round(x), y: Math.round(y) } };
+  model.objects.push(obj);
+  const t = getType(model, type);
+  for (const [k, def] of Object.entries(t.properties)) {
+    if (def.kind !== 'resource' || def.default) continue;
+    const existing = Object.keys(model.resources ?? {});
+    let r = t.lineage[0] === 'Processo' || !existing.length ? '' : existing[0];
+    if (!r) {
+      r = `Recurso_${id}`;
+      while (dataNames(model).has(r)) r += '_';
+      setData(model, 'resources', r, 1);
+    }
+    obj.properties = { ...(obj.properties ?? {}), [k]: r };
+  }
   return id;
 }
 
@@ -74,6 +102,9 @@ export function renameObject(model: Model, id: string, newId: string): string | 
     if (l.from === id) l.from = newId;
     if (l.to === id) l.to = newId;
   }
+  // a fila e o recurso próprio do objeto têm o nome dele
+  renameInExpressions(model, `Fila_${id}`, `Fila_${newId}`);
+  if (!model.resources?.[id]) renameInExpressions(model, id, newId);
   return null;
 }
 
@@ -82,15 +113,26 @@ export function moveObject(model: Model, id: string, x: number, y: number): void
   if (obj) obj.position = { ...(obj.position ?? { x: 0, y: 0 }), x: Math.round(x), y: Math.round(y) };
 }
 
-export function addLink(model: Model, from: string, to: string): string | null {
+/**
+ * Liga duas saídas. Nos blocos do fluxo do processo cada saída tem uma só ligação:
+ * ligar uma saída já ligada substitui a ligação anterior.
+ */
+export function addLink(model: Model, from: string, to: string, fromPort?: string): string | null {
   if (from === to) return 'Um objeto não pode ligar a si próprio.';
   const a = model.objects.find((o) => o.id === from);
   const b = model.objects.find((o) => o.id === to);
   if (!a || !b) return 'Objeto inexistente.';
-  if (!ports(model, a.type).output) return `${from} não tem saída.`;
-  if (!ports(model, b.type).input) return `${to} não recebe entidades.`;
-  if (model.links.some((l) => l.from === from && l.to === to)) return 'Essa ligação já existe.';
-  model.links.push({ from, to });
+  const pa = objectPorts(model, from);
+  if (!pa.outputs.length) return `${from} não tem saída.`;
+  if (!objectPorts(model, to).input) return `${to} não recebe entidades.`;
+  const single = getType(model, a.type).group === 'fluxo';
+  const used = (p: string) => model.links.some((l) => l.from === from && (l.fromPort ?? pa.outputs[0]) === p);
+  const port = fromPort ?? (single ? (pa.outputs.find((p) => !used(p)) ?? pa.outputs[0]) : pa.outputs[0]);
+  if (!pa.outputs.includes(port)) return `${from} não tem a saída ${port}.`;
+  const samePort = (l: { from: string; fromPort?: string }) => l.from === from && (l.fromPort ?? pa.outputs[0]) === port;
+  if (model.links.some((l) => samePort(l) && l.to === to)) return 'Essa ligação já existe.';
+  if (single) model.links = model.links.filter((l) => !samePort(l));
+  model.links.push(pa.outputs.length > 1 ? { from, fromPort: port, to } : { from, to });
   return null;
 }
 
@@ -98,15 +140,132 @@ export function removeLink(model: Model, index: number): void {
   model.links.splice(index, 1);
 }
 
-/** Define o valor de uma propriedade; undefined volta ao valor por omissão do tipo. */
-export function setProperty(model: Model, id: string, prop: string, value: ValueExpr | undefined): void {
+/**
+ * Define o valor de uma propriedade; undefined volta ao valor por omissão do tipo.
+ * Se a propriedade define as saídas (ramos do Decidir), as ligações acompanham:
+ * um ramo renomeado mantém a ligação, um ramo apagado perde-a.
+ */
+export function setProperty(model: Model, id: string, prop: string, value: PropValue | undefined): void {
   const obj = model.objects.find((o) => o.id === id);
   if (!obj) return;
+  const before = objectPorts(model, id).outputs;
   const props = { ...(obj.properties ?? {}) };
   if (value === undefined) delete props[prop];
   else props[prop] = value;
   obj.properties = Object.keys(props).length ? props : undefined;
   if (!obj.properties) delete obj.properties;
+  const after = objectPorts(model, id).outputs;
+  if (before.join('|') === after.join('|')) return;
+  const rename = new Map<string, string>();
+  if (before.length === after.length) before.forEach((p, i) => rename.set(p, after[i]));
+  model.links = model.links.filter((l) => {
+    if (l.from !== id) return true;
+    const p = l.fromPort ?? before[0];
+    const np = after.includes(p) ? p : rename.get(p);
+    if (!np) return false;
+    if (after.length > 1) l.fromPort = np;
+    else delete l.fromPort;
+    return true;
+  });
+}
+
+// ---------- recursos, variáveis e atributos ----------
+
+export type DataKind = 'resources' | 'variables' | 'attributes';
+
+/** Todos os nomes usados no modelo (parâmetros, recursos, variáveis, atributos). */
+export function dataNames(model: Model): Set<string> {
+  return new Set([
+    ...Object.keys(model.parameters ?? {}),
+    ...Object.keys(model.resources ?? {}),
+    ...Object.keys(model.variables ?? {}),
+    ...Object.keys(model.attributes ?? {}),
+  ]);
+}
+
+export function uniqueDataName(model: Model, base: string): string {
+  const taken = dataNames(model);
+  for (let i = 1; ; i++) if (!taken.has(`${base}${i}`)) return `${base}${i}`;
+}
+
+const RESERVED = new Set(['TNOW', 'and', 'or', 'not', 'createTime', 'entityType', 'if', 'min', 'max']);
+
+function checkDataName(model: Model, name: string): string | null {
+  if (!isValidId(name)) return 'O nome só pode ter letras, números e _, e não pode começar por número.';
+  if (RESERVED.has(name)) return `${name} é uma palavra reservada.`;
+  if (dataNames(model).has(name)) return `Já existe ${name} (parâmetro, recurso, variável ou atributo).`;
+  return null;
+}
+
+/** Acrescenta ou altera um recurso, variável ou atributo. */
+export function setData(model: Model, kind: DataKind, name: string, value: number | ValueExpr): void {
+  if (kind === 'resources') model.resources = { ...(model.resources ?? {}), [name]: { ...(model.resources?.[name] ?? {}), capacity: value as ValueExpr } };
+  else model[kind] = { ...(model[kind] ?? {}), [name]: Number(value) };
+}
+
+export function addData(model: Model, kind: DataKind, name: string, value: number | ValueExpr): string | null {
+  const err = checkDataName(model, name);
+  if (err) return err;
+  setData(model, kind, name, value);
+  return null;
+}
+
+export function renameData(model: Model, kind: DataKind, name: string, newName: string): string | null {
+  if (name === newName) return null;
+  const err = checkDataName(model, newName);
+  if (err) return err;
+  const rec = (model[kind] ?? {}) as Record<string, unknown>;
+  const rebuilt: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(rec)) rebuilt[k === name ? newName : k] = v;
+  (model as unknown as Record<string, unknown>)[kind] = rebuilt;
+  renameInExpressions(model, name, newName);
+  return null;
+}
+
+export function removeData(model: Model, kind: DataKind, name: string): void {
+  const rec = model[kind] as Record<string, unknown> | undefined;
+  if (!rec) return;
+  delete rec[name];
+  if (!Object.keys(rec).length) delete model[kind];
+}
+
+/** Objetos que referem um nome (em expressões, recursos ou atribuições). */
+export function dataUsage(model: Model, name: string): string[] {
+  const re = identRe(name);
+  return model.objects.filter((o) => strings(o.properties).some((s) => re.test(s))).map((o) => o.id);
+}
+
+function identRe(name: string): RegExp {
+  const e = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![\\p{L}\\p{N}_])${e}(?![\\p{L}\\p{N}_])`, 'u');
+}
+
+function strings(x: unknown, out: string[] = []): string[] {
+  if (typeof x === 'string') out.push(x);
+  else if (Array.isArray(x)) x.forEach((v) => strings(v, out));
+  else if (x && typeof x === 'object') Object.values(x).forEach((v) => strings(v, out));
+  return out;
+}
+
+/** Substitui um identificador nos textos das propriedades e dos tipos, fora das 'cadeias'. */
+export function renameInExpressions(model: Model, name: string, newName: string): void {
+  const re = new RegExp(identRe(name).source, 'gu');
+  const fix = (s: string) =>
+    s
+      .split(/('[^']*'|"[^"]*")/)
+      .map((part, i) => (i % 2 ? part : part.replace(re, newName)))
+      .join('');
+  const walk = (x: unknown): unknown => {
+    if (typeof x === 'string') return fix(x);
+    if (Array.isArray(x)) return x.map(walk);
+    if (x && typeof x === 'object') {
+      const o: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(x)) o[k] = k === 'name' ? v : walk(v); // nomes dos ramos não mudam
+      return o;
+    }
+    return x;
+  };
+  for (const o of model.objects) if (o.properties) o.properties = walk(o.properties) as typeof o.properties;
 }
 
 export function setParameter(model: Model, name: string, def: ParameterDef): void {
@@ -182,6 +341,37 @@ export function parseScalar(text: string, model: Model): ValueExpr | Error {
   if (Number.isFinite(n)) return n;
   if (t in (model.parameters ?? {})) return { param: t };
   return new Error(`"${t}" não é um número nem um parâmetro do modelo.`);
+}
+
+/** Converte texto escrito pelo utilizador numa expressão: número, vazio (null) ou texto da expressão. */
+export function parseExpression(text: string): number | string | null {
+  const t = text.trim();
+  if (t === '') return null;
+  const n = Number(t.replace(/^(-?\d+),(\d+)$/, '$1.$2'));
+  return Number.isFinite(n) ? n : t;
+}
+
+/** Mostra um valor como texto de expressão (inclui valores antigos em objeto). */
+export function formatExpression(v: unknown): string {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'number' || typeof v === 'string') return String(v);
+  const o = v as Record<string, unknown>;
+  if ('param' in o) return String(o.param);
+  if ('dist' in o) {
+    const f = (x: unknown) => formatExpression(x);
+    switch (o.dist) {
+      case 'exponential': return `EXPO(${f(o.mean)})`;
+      case 'uniform': return `UNIF(${f(o.min)}, ${f(o.max)})`;
+      case 'triangular': return `TRIA(${f(o.min)}, ${f(o.mode)}, ${f(o.max)})`;
+      case 'normal': return `NORM(${f(o.mean)}, ${f(o.std)})`;
+      case 'lognormal': return `LOGN(${f(o.mean)}, ${f(o.std)})`;
+      case 'erlang': return `ERLA(${f(o.mean)}, ${f(o.k)})`;
+      case 'gamma': return `GAMM(${f(o.shape)}, ${f(o.scale)})`;
+      case 'weibull': return `WEIB(${f(o.shape)}, ${f(o.scale)})`;
+      case 'constant': return f(o.value);
+    }
+  }
+  return JSON.stringify(v);
 }
 
 export function formatScalar(v: unknown): string {

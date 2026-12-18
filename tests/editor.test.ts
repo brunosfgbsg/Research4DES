@@ -143,3 +143,62 @@ describe('tipos do modelo', () => {
     expect(validateModel(m, BASE_LIBRARY)).toEqual([]);
   });
 });
+
+import { addData, addLink as addLink2, dataUsage, objectPorts, renameData, renameObject as renameObject2, setProperty as setProperty2 } from '../src/app/modelOps';
+import { CALLCENTER_MODEL, BANK_MODEL } from '../src/engine';
+
+describe('blocos do fluxo no editor', () => {
+  const clone = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
+  it('o Decidir tem uma saída por ramo mais Senão, e cada saída uma ligação', () => {
+    const m = clone(CALLCENTER_MODEL);
+    expect(objectPorts(m, 'FilaCheia').outputs).toEqual(['Desiste', 'Senao']);
+    // ligar a saída Senao a outro bloco substitui a ligação anterior
+    expect(addLink2(m, 'FilaCheia', 'Atendidas', 'Senao')).toBeNull();
+    expect(m.links.filter((l) => l.from === 'FilaCheia')).toEqual([
+      { from: 'FilaCheia', fromPort: 'Desiste', to: 'Desistencias' },
+      { from: 'FilaCheia', fromPort: 'Senao', to: 'Atendidas' },
+    ]);
+  });
+  it('renomear um ramo mantém a ligação; apagar um ramo apaga-a', () => {
+    const m = clone(CALLCENTER_MODEL);
+    setProperty2(m, 'FilaCheia', 'Ramos', [{ name: 'Cheia', value: 'NEF(Fila_Atendimento) >= 5' }]);
+    expect(m.links.find((l) => l.from === 'FilaCheia' && l.to === 'Desistencias')!.fromPort).toBe('Cheia');
+    setProperty2(m, 'FilaCheia', 'Ramos', [
+      { name: 'Cheia', value: 'NEF(Fila_Atendimento) >= 5' },
+      { name: 'Meia', value: 'NEF(Fila_Atendimento) >= 3' },
+    ]);
+    expect(m.links.filter((l) => l.from === 'FilaCheia').map((l) => l.fromPort).sort()).toEqual(['Cheia', 'Senao']);
+    setProperty2(m, 'FilaCheia', 'Ramos', []);
+    expect(m.links.filter((l) => l.from === 'FilaCheia')).toHaveLength(1);
+  });
+  it('renomear objetos e recursos atualiza as expressões', () => {
+    const m = clone(CALLCENTER_MODEL);
+    expect(renameObject2(m, 'Atendimento', 'Servico')).toBeNull();
+    expect(m.objects.find((o) => o.id === 'FilaCheia')!.properties!.Ramos).toEqual([{ name: 'Desiste', value: 'NEF(Fila_Servico) >= 5' }]);
+    const b = clone(BANK_MODEL);
+    expect(renameData(b, 'resources', 'Caixa', 'Balcao')).toBeNull();
+    expect(b.objects.find((o) => o.id === 'Atendimento')!.properties!.Recurso).toBe('Balcao');
+    expect(dataUsage(b, 'Balcao')).toEqual(['Atendimento']);
+    expect(addData(b, 'variables', 'Balcao', 0)).toMatch(/Já existe/);
+    expect(addData(b, 'variables', 'Contador', 0)).toBeNull();
+    expect(b.variables).toEqual({ Contador: 0 });
+  });
+});
+
+describe('acrescentar blocos', () => {
+  it('o Processo cria o seu recurso; o Ocupar usa o recurso que já existe', async () => {
+    const { newModel, addObject, addLink } = await import('../src/app/modelOps');
+    const { validateModel, BASE_LIBRARY, runReplication } = await import('../src/engine');
+    const m = newModel();
+    const c = addObject(m, 'Criar', 0, 0);
+    const p = addObject(m, 'Processo', 200, 0);
+    const o = addObject(m, 'Ocupar', 400, 0);
+    const l = addObject(m, 'Libertar', 600, 0);
+    const e = addObject(m, 'Eliminar', 800, 0);
+    expect(m.resources).toEqual({ Recurso_Processo1: { capacity: 1 } });
+    expect(m.objects.find((x) => x.id === o)!.properties).toEqual({ Recurso: 'Recurso_Processo1' });
+    for (const [a, b] of [[c, p], [p, o], [o, l], [l, e]]) expect(addLink(m, a, b)).toBeNull();
+    expect(validateModel(m, BASE_LIBRARY)).toEqual([]);
+    expect(runReplication(m, { length: 100, seed: 1 })['Sistema.Saidas']).toBeGreaterThan(0);
+  });
+});

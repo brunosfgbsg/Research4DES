@@ -2,13 +2,51 @@
  * Tela do fluxo de processo (SVG): blocos, ligações, arrastar, ligar, zoom e deslocamento.
  */
 import type { EditorStore } from '../../app/editorStore';
-import { addLink, addObject, getType, moveObject, ports } from '../../app/modelOps';
+import { addLink, addObject, getType, moveObject, objectPorts } from '../../app/modelOps';
 
 const NS = 'http://www.w3.org/2000/svg';
 export const NODE_W = 132;
 export const NODE_H = 58;
 
-const TYPE_COLORS: Record<string, string> = { Source: 'var(--c-source)', Server: 'var(--c-server)', Sink: 'var(--c-sink)' };
+const TYPE_COLORS: Record<string, string> = {
+  Source: 'var(--c-source)',
+  Server: 'var(--c-server)',
+  Sink: 'var(--c-sink)',
+  Criar: 'var(--c-source)',
+  Eliminar: 'var(--c-sink)',
+  Processo: 'var(--c-server)',
+  Ocupar: 'var(--c-server)',
+  Libertar: 'var(--c-server)',
+  Esperar: 'var(--c-server)',
+  Decidir: 'var(--c-decide)',
+  Atribuir: 'var(--c-data)',
+  Registar: 'var(--c-data)',
+};
+
+type Side = 'right' | 'top' | 'bottom';
+interface Anchor {
+  x: number;
+  y: number;
+  side: Side;
+}
+
+/** Posição das saídas em relação ao canto do bloco. No losango: 1.º ramo à direita, Senão em baixo, 2.º ramo em cima. */
+function outputAnchors(shape: string | undefined, outputs: string[]): Anchor[] {
+  if (shape === 'diamond') {
+    const n = outputs.length;
+    return outputs.map((_, i) => {
+      if (i === n - 1 && n > 1) return { x: NODE_W / 2, y: NODE_H, side: 'bottom' as Side };
+      if (i === 0) return { x: NODE_W, y: NODE_H / 2, side: 'right' as Side };
+      if (i === 1) return { x: NODE_W / 2, y: 0, side: 'top' as Side };
+      // ramos seguintes: na aresta superior direita
+      const t = (i - 1) / (n - 1);
+      return { x: NODE_W / 2 + (NODE_W / 2) * t, y: (NODE_H / 2) * t, side: 'right' as Side };
+    });
+  }
+  return outputs.map((_, i) => ({ x: NODE_W, y: (NODE_H * (i + 1)) / (outputs.length + 1), side: 'right' as Side }));
+}
+
+const DIR: Record<Side, [number, number]> = { right: [1, 0], top: [0, -1], bottom: [0, 1] };
 
 export interface Canvas {
   element: HTMLElement;
@@ -62,10 +100,27 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
 
   const pos = (id: string) => store.model.objects.find((o) => o.id === id)?.position ?? { x: 0, y: 0 };
 
-  function linkPath(x1: number, y1: number, x2: number, y2: number): string {
+  function linkPath(x1: number, y1: number, x2: number, y2: number, side: Side = 'right'): string {
+    const d = Math.max(40, Math.hypot(x2 - x1, y2 - y1) / 2.5);
+    const [ux, uy] = DIR[side];
     const dx = Math.max(40, Math.abs(x2 - x1) / 2);
-    return `M${x1},${y1} C${x1 + dx},${y1} ${x2 - dx},${y2} ${x2},${y2}`;
+    return `M${x1},${y1} C${x1 + ux * (side === 'right' ? dx : d)},${y1 + uy * d} ${x2 - dx},${y2} ${x2},${y2}`;
   }
+
+  /** Geometria de um objeto: forma e saídas. */
+  function geometry(id: string): { shape?: string; outputs: string[]; anchors: Anchor[]; input: boolean } {
+    const m = store.model;
+    const o = m.objects.find((x) => x.id === id);
+    try {
+      const t = getType(m, o!.type);
+      const p = objectPorts(m, id);
+      return { shape: t.shape, outputs: p.outputs, anchors: outputAnchors(t.shape, p.outputs), input: p.input };
+    } catch {
+      return { outputs: [], anchors: [], input: false };
+    }
+  }
+
+  const portLabel = (p: string) => (p === 'Senao' ? 'Senão' : p);
 
   function render(): void {
     const m = store.model;
@@ -75,16 +130,26 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
     linksLayer.replaceChildren();
     const outCount = new Map<string, number>();
     m.links.forEach((l) => outCount.set(l.from, (outCount.get(l.from) ?? 0) + 1));
+    const geos = new Map(m.objects.map((o) => [o.id, geometry(o.id)]));
     m.links.forEach((l, i) => {
       const a = pos(l.from);
       const b = pos(l.to);
-      const d = linkPath(a.x + NODE_W / 2, a.y, b.x - NODE_W / 2, b.y);
+      const ga = geos.get(l.from);
+      const k = ga ? Math.max(0, ga.outputs.indexOf(l.fromPort ?? ga.outputs[0])) : 0;
+      const an = ga?.anchors[k] ?? { x: NODE_W, y: NODE_H / 2, side: 'right' as Side };
+      const x1 = a.x - NODE_W / 2 + an.x;
+      const y1 = a.y - NODE_H / 2 + an.y;
+      const d = linkPath(x1, y1, b.x - NODE_W / 2, b.y, an.side);
       const selected = sel?.kind === 'link' && sel.index === i;
       const g = svg('g', { class: `link-g${selected ? ' selected' : ''}` });
       const hit = svg('path', { d, class: 'link-hit' });
       const p = svg('path', { d, class: 'link', 'marker-end': selected ? 'url(#arrow-sel)' : 'url(#arrow)' });
       g.append(hit, p);
-      if ((outCount.get(l.from) ?? 0) > 1) {
+      if (ga && ga.outputs.length > 1) {
+        const t = svg('text', { x: x1 + DIR[an.side][0] * 14 + (an.side === 'right' ? 0 : 8), y: y1 + DIR[an.side][1] * 14 + (an.side === 'right' ? 16 : 0), class: 'link-label port-label' });
+        t.textContent = portLabel(l.fromPort ?? ga.outputs[0]);
+        g.append(t);
+      } else if ((outCount.get(l.from) ?? 0) > 1) {
         const total = m.links.filter((x) => x.from === l.from).reduce((s, x) => s + (x.weight ?? 1), 0);
         const t = svg('text', { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - 6, class: 'link-label' });
         t.textContent = `${Math.round(((l.weight ?? 1) / total) * 100)}%`;
@@ -109,29 +174,47 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
       } catch {
         color = 'var(--error)';
       }
-      const pr = (() => {
-        try {
-          return ports(m, o.type);
-        } catch {
-          return { input: false, output: false };
-        }
-      })();
+      const geo = geos.get(o.id)!;
+      let icon = '';
+      let label = o.type;
+      try {
+        const t = getType(m, o.type);
+        icon = t.icon ?? '';
+        label = t.label && o.type === base ? t.label : o.type === base ? o.type : `${o.type} (${base})`;
+      } catch {
+        /* tipo desconhecido */
+      }
       const selected = sel?.kind === 'object' && sel.id === o.id;
       const g = svg('g', { class: `node${selected ? ' selected' : ''}`, transform: `translate(${p.x - NODE_W / 2},${p.y - NODE_H / 2})` });
       g.dataset.id = o.id;
-      const rect = svg('rect', { width: NODE_W, height: NODE_H, rx: 8, class: 'node-box' });
-      const band = svg('rect', { width: 6, height: NODE_H, rx: 3, fill: color });
-      const name = svg('text', { x: 16, y: 25, class: 'node-name' });
-      name.textContent = o.id;
-      const type = svg('text', { x: 16, y: 43, class: 'node-type' });
-      type.textContent = o.type === base ? o.type : `${o.type} (${base})`;
-      g.append(rect, band, name, type);
-      if (pr.input) g.append(svg('circle', { cx: 0, cy: NODE_H / 2, r: 5, class: 'port in' }));
-      if (pr.output) {
-        const out = svg('circle', { cx: NODE_W, cy: NODE_H / 2, r: 6, class: 'port out' });
-        out.addEventListener('pointerdown', (e) => startLink(e, o.id));
-        g.append(out);
+      if (geo.shape === 'diamond') {
+        const poly = svg('polygon', { points: `0,${NODE_H / 2} ${NODE_W / 2},0 ${NODE_W},${NODE_H / 2} ${NODE_W / 2},${NODE_H}`, class: 'node-box' });
+        poly.style.stroke = color;
+        const name = svg('text', { x: NODE_W / 2, y: NODE_H / 2 + 1, class: 'node-name', 'text-anchor': 'middle' });
+        name.textContent = o.id;
+        const type = svg('text', { x: NODE_W / 2, y: NODE_H / 2 + 15, class: 'node-type', 'text-anchor': 'middle' });
+        type.textContent = `${icon} ${label}`.trim();
+        g.append(poly, name, type);
+      } else {
+        const rect = svg('rect', { width: NODE_W, height: NODE_H, rx: 8, class: 'node-box' });
+        const band = svg('rect', { width: 6, height: NODE_H, rx: 3, fill: color });
+        const name = svg('text', { x: 16, y: 25, class: 'node-name' });
+        name.textContent = o.id;
+        const type = svg('text', { x: 16, y: 43, class: 'node-type' });
+        type.textContent = `${icon} ${label}`.trim();
+        g.append(rect, band, name, type);
       }
+      if (geo.input) g.append(svg('circle', { cx: 0, cy: NODE_H / 2, r: 5, class: 'port in' }));
+      const linked = new Set(m.links.filter((l) => l.from === o.id).map((l) => l.fromPort ?? geo.outputs[0]));
+      geo.outputs.forEach((port, k) => {
+        const an = geo.anchors[k];
+        const out = svg('circle', { cx: an.x, cy: an.y, r: 6, class: `port out${linked.has(port) ? '' : ' free'}` });
+        const tip = svg('title');
+        tip.textContent = geo.outputs.length > 1 ? `Saída ${portLabel(port)}` : 'Saída';
+        out.append(tip);
+        out.addEventListener('pointerdown', (e) => startLink(e, o.id, port, an));
+        g.append(out);
+      });
       g.addEventListener('pointerdown', (e) => startDrag(e, o.id));
       nodesLayer.append(g);
     }
@@ -171,16 +254,16 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
   }
 
   // --- criar ligações
-  function startLink(e: PointerEvent, from: string): void {
+  function startLink(e: PointerEvent, from: string, port: string, an: Anchor): void {
     if (e.button !== 0) return;
     e.stopPropagation();
     const a = pos(from);
-    const x1 = a.x + NODE_W / 2;
-    const y1 = a.y;
+    const x1 = a.x - NODE_W / 2 + an.x;
+    const y1 = a.y - NODE_H / 2 + an.y;
     tempLink.style.display = '';
     const onMove = (ev: PointerEvent) => {
       const w = toWorld(ev.clientX, ev.clientY);
-      tempLink.setAttribute('d', linkPath(x1, y1, w.x, w.y));
+      tempLink.setAttribute('d', linkPath(x1, y1, w.x, w.y, an.side));
     };
     const onUp = (ev: PointerEvent) => {
       window.removeEventListener('pointermove', onMove);
@@ -189,7 +272,7 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
       const target = (document.elementFromPoint(ev.clientX, ev.clientY) as Element | null)?.closest<SVGGElement>('g.node');
       const to = target?.dataset.id;
       if (!to || to === from) return;
-      const err = store.edit((m) => addLink(m, from, to));
+      const err = store.edit((m) => addLink(m, from, to, port));
       if (err) onMessage(err, true);
     };
     onMove(e);

@@ -16,14 +16,18 @@ export function createPalette(store: EditorStore, center: () => { x: number; y: 
     lastKey = key;
     const descr = (name: string) =>
       store.model.objectTypes?.find((t) => t.name === name)?.description ?? BASE_LIBRARY.find((t) => t.name === name)?.description ?? '';
-    el.innerHTML = `<h3>Objetos</h3>` +
-      types
-        .map((t) => {
-          const base = getType(store.model, t).lineage[0];
-          return `<div class="palette-item t-${esc(base)}" draggable="true" data-type="${esc(t)}" title="${esc(descr(t))}">
-            <span class="swatch"></span><span>${esc(t)}</span></div>`;
-        })
-        .join('') +
+    const item = (t: string) => {
+      const rt = getType(store.model, t);
+      const base = rt.lineage[0];
+      const label = rt.label && t === base ? rt.label : t;
+      return `<div class="palette-item t-${esc(base)}" draggable="true" data-type="${esc(t)}" title="${esc(descr(t))}">
+            ${rt.icon ? `<span class="pal-icon">${esc(rt.icon)}</span>` : '<span class="swatch"></span>'}<span>${esc(label)}</span></div>`;
+    };
+    const flow = types.filter((t) => getType(store.model, t).group === 'fluxo');
+    const others = types.filter((t) => !flow.includes(t));
+    el.innerHTML =
+      `<h3>Fluxo do processo</h3>${flow.map(item).join('')}` +
+      `<details class="pal-group"${others.some((t) => store.model.objects.some((o) => o.type === t)) ? ' open' : ''}><summary>Objetos</summary>${others.map(item).join('')}</details>` +
       `<p class="muted small">Arraste para a tela ou clique para acrescentar.</p>`;
     el.querySelectorAll<HTMLElement>('.palette-item').forEach((item) => {
       item.addEventListener('dragstart', (e) => {

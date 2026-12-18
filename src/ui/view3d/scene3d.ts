@@ -17,7 +17,20 @@ import { Animator, type EntityPlace } from './animator';
 export const PX_PER_M = 25;
 const BASE_SIZE = 1.6;
 
-const COLORS: Record<string, number> = { Source: 0x2f9e6a, Server: 0x3a72c4, Sink: 0xc4513a };
+const COLORS: Record<string, number> = { Source: 0x2f9e6a, Server: 0x3a72c4, Sink: 0xc4513a, Decide: 0xc48a1f, Data: 0x2a8f99 };
+
+/** Forma 3D de cada bloco do fluxo do processo. */
+const SHAPE_OF: Record<string, string> = {
+  Criar: 'Source',
+  Eliminar: 'Sink',
+  Processo: 'Server',
+  Ocupar: 'Server',
+  Libertar: 'Server',
+  Esperar: 'Server',
+  Decidir: 'Decide',
+  Atribuir: 'Data',
+  Registar: 'Data',
+};
 
 export interface View3D {
   element: HTMLElement;
@@ -102,6 +115,15 @@ function primitive(base: string, color: number): THREE.Object3D {
     arrow.rotation.z = -Math.PI / 2;
     arrow.position.set(0.1, 0.45, 0);
     g.add(m, arrow);
+  } else if (base === 'Decide') {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.4, 0.9), mat);
+    m.rotation.y = Math.PI / 4;
+    m.position.y = 0.2;
+    g.add(m);
+  } else if (base === 'Data') {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 0.35, 6), mat);
+    m.position.y = 0.18;
+    g.add(m);
   } else if (base === 'Sink') {
     const m = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.85, 0.5, 24), mat);
     m.position.y = 0.25;
@@ -155,7 +177,7 @@ export function create3DView(store: EditorStore, onMessage: (msg: string, isErro
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.domElement.className = 'view3d-canvas';
   el.prepend(renderer.domElement);
 
@@ -235,6 +257,7 @@ export function create3DView(store: EditorStore, onMessage: (msg: string, isErro
       } catch {
         /* tipo desconhecido */
       }
+      base = SHAPE_OF[base] ?? base;
       const g = new THREE.Group();
       g.userData.id = o.id;
       const p = toWorld(o);
@@ -249,7 +272,7 @@ export function create3DView(store: EditorStore, onMessage: (msg: string, isErro
       lab.position.set(0, 2.1 * (1 / (v.scale ?? 1)) + 0.3, 0);
       g.add(lab);
       objectsRoot.add(g);
-      const vis: ObjVisual = { group: g, inPt: p.clone().add(new THREE.Vector3(-0.95, 0, 0)), outPt: p.clone().add(new THREE.Vector3(0.95, 0, 0)), queueDir: new THREE.Vector3(-1, 0, 0), top: base === 'Sink' ? 0.5 : base === 'Source' ? 0.3 : 1.18 };
+      const vis: ObjVisual = { group: g, inPt: p.clone().add(new THREE.Vector3(-0.95, 0, 0)), outPt: p.clone().add(new THREE.Vector3(0.95, 0, 0)), queueDir: new THREE.Vector3(-1, 0, 0), top: base === 'Sink' ? 0.5 : base === 'Source' ? 0.3 : base === 'Decide' || base === 'Data' ? 0.4 : 1.18 };
       visuals.set(o.id, vis);
       if (v.model) {
         const url = v.model;

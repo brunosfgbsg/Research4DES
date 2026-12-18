@@ -10,12 +10,16 @@ import {
   isModelType,
   parseScalar,
   removeLink,
+  addData,
+  objectPorts,
   removeObject,
   renameObject,
   setProperty,
+  uniqueDataName,
 } from '../../app/modelOps';
-import type { Model, PropertyDef, ValueExpr } from '../../engine';
+import { instanceProps, type Assignment, type Branch, type Model, type PropValue, type PropertyDef, type ValueExpr } from '../../engine';
 import { esc } from '../util';
+import { exprInput } from './exprInput';
 import { openTypeEditor } from './typeEditor';
 
 export const DIST_LABELS: Record<string, string> = {
@@ -94,7 +98,7 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
     const m = store.model;
     const s = store.selection;
     const subject = s?.kind === 'object' ? m.objects.find((o) => o.id === s.id) : s?.kind === 'link' ? m.links[s.index] : null;
-    const key = JSON.stringify([s, subject, m.parameters, s ? null : [m.name, m.description, m.timeUnit, m.objects.length, m.links.length]]);
+    const key = JSON.stringify([s, subject, m.parameters, m.resources, m.variables, m.attributes, s?.kind === 'object' ? m.links.filter((l) => l.from === s.id) : null, s ? null : [m.name, m.description, m.timeUnit, m.objects.length, m.links.length]]);
     if (key === lastKey) return;
     lastKey = key;
 
@@ -168,11 +172,19 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
       el.innerHTML = `<h3>${esc(obj.id)}</h3><p class="status error">${esc((e as Error).message)}</p>`;
       return;
     }
-    const props = Object.entries(typeInfo.properties);
+    const values = instanceProps(typeInfo, obj);
+    const props = Object.entries(typeInfo.properties).filter(([, d]) => !d.showIf || d.showIf.in.includes(String(values[d.showIf.prop])));
+    const isBlock = typeInfo.group === 'fluxo';
+    const outs = objectPorts(m, id).outputs;
+    const unlinked = outs.filter((p) => !m.links.some((l) => l.from === id && (l.fromPort ?? outs[0]) === p));
     el.innerHTML = `
-      <h3>Objeto</h3>
+      <h3>${esc(typeInfo.icon ?? '')} ${esc(typeInfo.label ?? 'Objeto')}</h3>
+      ${typeInfo.description ? `<p class="muted small">${esc(typeInfo.description)}</p>` : ''}
       <label class="field"><span>Nome</span><input id="o-id" value="${esc(obj.id)}"></label>
-      <p class="muted small">Tipo: <strong>${esc(typeInfo.lineage.join(' → '))}</strong></p>
+      ${isBlock && unlinked.length ? `<p class="status warn small">Saída por ligar: ${unlinked.map((p) => esc(p === 'out' ? 'saída' : p)).join(', ')}. Puxe do círculo para outro bloco.</p>` : ''}
+      <div class="props"></div>
+      <details class="type-box" ${isBlock ? '' : 'open'}>
+      <summary>Tipo: ${esc(typeInfo.lineage.join(' → '))}</summary>
       <div class="type-actions">
         ${isModelType(m, obj.type) ? `<button type="button" class="btn primary" id="o-edit-type">Editar processos do tipo ${esc(obj.type)}</button>` : ''}
         <div class="type-new">
@@ -182,7 +194,7 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
         </div>
         ${isModelType(m, obj.type) ? '' : '<p class="muted small">Os tipos de base não se editam diretamente: derive um tipo novo para mudar os processos deste objeto.</p>'}
       </div>
-      <div class="props"></div>
+      </details>
       <details class="visual-box" ${obj.visual ? 'open' : ''}>
         <summary>Aspeto 3D</summary>
         <label class="field"><span>Modelo glTF (endereço .glb ou .gltf)</span>
@@ -250,7 +262,7 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
 
     const box = el.querySelector<HTMLDivElement>('.props')!;
     if (props.length === 0) box.innerHTML = '<p class="muted small">Este tipo não tem propriedades.</p>';
-    for (const [name, def] of props) box.append(propertyEditor(id, name, def, obj.properties?.[name]));
+    for (const [name, def] of props) box.append(propertyEditor(id, name, def, obj.properties?.[name], values));
   }
 
   function suggestTypeName(base: string): string {
@@ -258,21 +270,152 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
     for (let i = 1; ; i++) if (!taken.has(`Meu${base}${i}`)) return `Meu${base}${i}`;
   }
 
-  function propertyEditor(id: string, name: string, def: PropertyDef, value: ValueExpr | undefined): HTMLElement {
+  function propertyEditor(id: string, name: string, def: PropertyDef, raw: PropValue | undefined, values: Record<string, PropValue>): HTMLElement {
     const m = store.model;
     const row = document.createElement('div');
     row.className = 'prop';
-    const current = value === undefined ? def.default : value;
-    const overridden = value !== undefined;
-    const label = PROP_LABELS[name] ?? name;
+    const overridden = raw !== undefined;
+    const label = def.label ?? PROP_LABELS[name] ?? name;
     row.innerHTML = `
       <div class="prop-head">
         <span title="${esc(def.description ?? '')}">${esc(label)}</span>
         ${overridden ? '<button type="button" class="link-btn" data-reset title="Voltar ao valor por omissão">repor</button>' : ''}
       </div>`;
     row.querySelector('[data-reset]')?.addEventListener('click', () => commit((mm) => setProperty(mm, id, name, undefined)));
+    const setAny = (v: PropValue | undefined) => commit((mm) => setProperty(mm, id, name, v));
+    const fail = (msg: string) => onMessage(`${label}: ${msg}`, true);
+    const pv = raw === undefined ? def.default : raw;
 
-    const set = (v: ValueExpr | undefined) => commit((mm) => setProperty(mm, id, name, v));
+    switch (def.kind) {
+      case 'choice': {
+        const sel = document.createElement('select');
+        sel.innerHTML = (def.choices ?? []).map((c) => `<option value="${esc(c.value)}">${esc(c.label)}</option>`).join('');
+        sel.value = String(pv);
+        sel.addEventListener('change', () => setAny(sel.value));
+        row.append(sel);
+        return row;
+      }
+      case 'text': {
+        const inp = document.createElement('input');
+        inp.value = String(pv ?? '');
+        if (name === 'AtributoFila' || name === 'Desde') inp.setAttribute('list', 'r4des-attrs');
+        inp.addEventListener('change', () => setAny(inp.value.trim()));
+        row.append(inp);
+        return row;
+      }
+      case 'resource': {
+        const sel = document.createElement('select');
+        const names = Object.keys(m.resources ?? {});
+        sel.innerHTML =
+          names.map((r) => `<option value="${esc(r)}">${esc(r)} (capacidade ${esc(formatScalar(m.resources![r].capacity))})</option>`).join('') +
+          (names.includes(String(pv)) || !pv ? '' : `<option value="${esc(String(pv))}">${esc(String(pv))} (não existe)</option>`) +
+          `<option value="__new">+ Novo recurso…</option>`;
+        sel.value = String(pv ?? '');
+        sel.addEventListener('change', () => {
+          if (sel.value !== '__new') return setAny(sel.value);
+          commit((mm) => {
+            const n = uniqueDataName(mm, 'Recurso');
+            const err = addData(mm, 'resources', n, 1);
+            if (err) return err;
+            setProperty(mm, id, name, n);
+          });
+        });
+        row.append(sel);
+        return row;
+      }
+      case 'expression': {
+        row.append(exprInput(m, pv as ValueExpr, (v) => setAny(v), fail, { placeholder: def.default === null ? 'sem limite' : undefined, title: def.description }));
+        return row;
+      }
+      case 'branches': {
+        const list = (Array.isArray(pv) ? pv : []) as Branch[];
+        const byCond = values.Modo === 'Condicao';
+        const box = document.createElement('div');
+        box.className = 'rows';
+        list.forEach((b, i) => {
+          const r = document.createElement('div');
+          r.className = 'row-item';
+          const n = document.createElement('input');
+          n.className = 'row-name';
+          n.value = b.name;
+          n.title = 'Nome do ramo (é o nome da saída)';
+          n.addEventListener('change', () => {
+            const nn = n.value.trim();
+            if (!/^[\p{L}_][\p{L}\p{N}_]*$/u.test(nn)) return fail('nome de ramo inválido.');
+            if (nn === 'Senao' || list.some((x, j) => j !== i && x.name === nn)) return fail(`já existe o ramo ${nn}.`);
+            setAny(list.map((x, j) => (j === i ? { ...x, name: nn } : x)));
+          });
+          const del = document.createElement('button');
+          del.type = 'button';
+          del.className = 'icon-btn small';
+          del.textContent = '✕';
+          del.title = 'Apagar ramo';
+          del.addEventListener('click', () => setAny(list.filter((_, j) => j !== i)));
+          r.append(n, exprInput(m, b.value, (v) => setAny(list.map((x, j) => (j === i ? { ...x, value: v } : x))), fail, {
+            placeholder: byCond ? 'condição' : 'probabilidade',
+            title: byCond ? 'Condição, ex.: NEF(Fila_X) >= 5' : 'Probabilidade de seguir este ramo (0 a 1)',
+          }), del);
+          box.append(r);
+        });
+        const add = document.createElement('button');
+        add.type = 'button';
+        add.className = 'link-btn';
+        add.textContent = '+ ramo';
+        add.addEventListener('click', () => {
+          let k = list.length + 1;
+          while (list.some((x) => x.name === `Ramo${k}`)) k++;
+          setAny([...list, { name: `Ramo${k}`, value: byCond ? 0 : 0.5 }]);
+        });
+        const note = document.createElement('p');
+        note.className = 'muted small';
+        note.textContent = byCond
+          ? 'Segue o primeiro ramo cuja condição é verdadeira; se nenhuma for, sai por Senão.'
+          : 'Cada ramo tem a sua probabilidade; o que falta para 1 sai por Senão.';
+        row.append(box, add, note);
+        return row;
+      }
+      case 'assignments': {
+        const list = (Array.isArray(pv) ? pv : []) as Assignment[];
+        const box = document.createElement('div');
+        box.className = 'rows';
+        list.forEach((a, i) => {
+          const r = document.createElement('div');
+          r.className = 'row-item';
+          const t = document.createElement('input');
+          t.className = 'row-name';
+          t.value = a.target;
+          t.setAttribute('list', 'r4des-targets');
+          t.title = 'Variável global ou atributo da entidade';
+          t.addEventListener('change', () => {
+            const nn = t.value.trim();
+            if (!/^[\p{L}_][\p{L}\p{N}_]*$/u.test(nn)) return fail('nome inválido.');
+            setAny(list.map((x, j) => (j === i ? { ...x, target: nn } : x)));
+          });
+          const eq = document.createElement('span');
+          eq.textContent = '=';
+          const del = document.createElement('button');
+          del.type = 'button';
+          del.className = 'icon-btn small';
+          del.textContent = '✕';
+          del.addEventListener('click', () => setAny(list.filter((_, j) => j !== i)));
+          r.append(t, eq, exprInput(m, a.value, (v) => setAny(list.map((x, j) => (j === i ? { ...x, value: v } : x))), fail), del);
+          box.append(r);
+        });
+        const add = document.createElement('button');
+        add.type = 'button';
+        add.className = 'link-btn';
+        add.textContent = '+ atribuição';
+        add.addEventListener('click', () => setAny([...list, { target: 'Atributo', value: 1 }]));
+        const note = document.createElement('p');
+        note.className = 'muted small';
+        note.textContent = 'Um nome que seja variável global (separador Dados) muda a variável; qualquer outro nome passa a ser atributo da entidade.';
+        row.append(box, add, note);
+        return row;
+      }
+    }
+
+    const current = pv as ValueExpr;
+    const set = (v: ValueExpr | undefined) => setAny(v);
     const isDist = !!current && typeof current === 'object' && 'dist' in current;
 
     if (def.kind === 'distribution' || isDist) {
@@ -305,7 +448,7 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
               const parts = inp.value.split(';').map((p) => parseScalar(p, m));
               const bad = parts.find((p) => p instanceof Error);
               if (bad) return onMessage((bad as Error).message, true);
-              set({ ...(obj as object), [f]: parts as ValueExpr[] } as ValueExpr);
+              set({ ...(obj as object), [f]: parts as ValueExpr[] } as unknown as ValueExpr);
             });
             lab.append(inp);
           } else {

@@ -12,14 +12,16 @@
  * mesmo formato, como dados, tal como os tipos do utilizador.
  */
 import type { DistSpec } from './distributions';
+import { references } from './expressions';
 
 export const MODEL_FORMAT = 'research4des-model';
 export const MODEL_FORMAT_VERSION = 1;
 
-/** Valor de uma propriedade ou argumento de um passo. */
+/** Valor de uma propriedade ou argumento de um passo. Texto = expressão (ex.: "EXPO(5)"). */
 export type ValueExpr =
   | number
   | null
+  | string
   | { param: string }
   | { prop: string }
   | { state: string }
@@ -37,14 +39,49 @@ export type CompareOp = '<' | '<=' | '>' | '>=' | '==' | '!=';
 /** Distribuição cujos argumentos podem ser expressões (por exemplo, um parâmetro). */
 export type DistExpr = { dist: DistSpec['dist']; [arg: string]: ValueExpr | ValueExpr[] | string };
 
+/** Texto literal ou referência a uma propriedade de texto do objeto. */
+export type TextRef = string | { prop: string };
+
+/** Ramo do bloco Decidir: probabilidade (modo probabilidade) ou condição (modo condição). */
+export interface Branch {
+  name: string;
+  value: ValueExpr;
+}
+
+/** Atribuição do bloco Atribuir: alvo (variável ou atributo) e expressão. */
+export interface Assignment {
+  target: string;
+  value: ValueExpr;
+}
+
+/** Valor guardado numa propriedade. */
+export type PropValue = ValueExpr | Branch[] | Assignment[];
+
+export const QUEUE_DISCIPLINES = ['FIFO', 'LIFO', 'LVF', 'HVF'] as const;
+export type QueueDiscipline = (typeof QUEUE_DISCIPLINES)[number];
+
 /** Passos da linguagem de processos. */
 export type Step =
   | { step: 'delay'; time: ValueExpr }
-  | { step: 'seize'; units?: ValueExpr }
-  | { step: 'release'; units?: ValueExpr }
-  | { step: 'transfer' }
+  | {
+      step: 'seize';
+      /** Recurso global; sem recurso, usa a capacidade do próprio objeto. */
+      resource?: TextRef;
+      units?: ValueExpr;
+      /** Disciplina da fila (FIFO, LIFO, LVF, HVF) e atributo usado por LVF/HVF. */
+      discipline?: TextRef;
+      attribute?: TextRef;
+    }
+  | { step: 'release'; resource?: TextRef; units?: ValueExpr }
+  | { step: 'transfer'; port?: TextRef }
   | { step: 'destroy' }
-  | { step: 'create'; steps: Step[] }
+  | { step: 'create'; entityType?: TextRef; steps: Step[] }
+  /** Escolhe a saída: por probabilidade ou pela primeira condição verdadeira; senão, a saída "Senao". */
+  | { step: 'route'; mode: TextRef; branches: { prop: string } }
+  /** Executa uma lista de atribuições guardada numa propriedade. */
+  | { step: 'assignList'; from: { prop: string } }
+  /** Regista uma estatística de observação (Intervalo, EntrePassagens, Contagem, Expressao). */
+  | { step: 'record'; name: TextRef; kind: TextRef; since?: TextRef; value?: ValueExpr }
   | { step: 'repeat'; count?: ValueExpr; steps: Step[] }
   | { step: 'assign'; state?: string; entityState?: string; value: ValueExpr }
   | {
@@ -55,17 +92,40 @@ export type Step =
       then: Step[];
       else?: Step[];
     }
-  | { step: 'execute'; process: string }
+  | { step: 'execute'; process: TextRef }
   | { step: 'tally'; name: string; value: ValueExpr };
 
-export const STEP_KINDS = ['delay', 'seize', 'release', 'transfer', 'destroy', 'create', 'repeat', 'assign', 'decide', 'execute', 'tally'] as const;
+export const STEP_KINDS = [
+  'delay', 'seize', 'release', 'transfer', 'destroy', 'create', 'repeat', 'assign', 'decide', 'execute', 'tally',
+  'route', 'assignList', 'record',
+] as const;
+
+export type PropertyKind =
+  | 'number'
+  | 'integer'
+  | 'distribution'
+  | 'expression'
+  | 'text'
+  | 'choice'
+  | 'resource'
+  | 'branches'
+  | 'assignments';
 
 export interface PropertyDef {
-  default: ValueExpr;
+  default: PropValue;
   description?: string;
-  /** Tipo indicativo, para o editor: número, inteiro ou distribuição. */
-  kind?: 'number' | 'integer' | 'distribution';
+  /** Nome a mostrar no editor (por omissão, o nome da propriedade). */
+  label?: string;
+  /** Tipo, para o editor e para a validação. */
+  kind?: PropertyKind;
+  /** Opções de uma propriedade do tipo "choice". */
+  choices?: { value: string; label: string }[];
+  /** Só mostrar no editor quando outra propriedade tem um destes valores. */
+  showIf?: { prop: string; in: string[] };
 }
+
+/** Propriedades cujo valor é texto literal (não expressão). */
+export const TEXT_KINDS: PropertyKind[] = ['text', 'choice', 'resource'];
 
 export interface ObjectTypeDef {
   name: string;
@@ -82,6 +142,13 @@ export interface ObjectTypeDef {
   processes?: Record<string, Step[]>;
   /** Nome da propriedade que dá a capacidade usada por seize/release (por omissão, Capacity). */
   capacityProperty?: string;
+  /** Apresentação no editor. */
+  label?: string;
+  icon?: string;
+  group?: 'fluxo' | 'objetos';
+  shape?: 'box' | 'diamond';
+  /** Saídas com nome. Sem isto, um tipo com transfer tem uma saída. "prop" junta os nomes dos ramos de uma propriedade. */
+  outputs?: { fixed?: string[]; fromProp?: string; extra?: string[] };
 }
 
 export interface ParameterDef {
@@ -95,7 +162,7 @@ export interface ParameterDef {
 export interface ObjectInstance {
   id: string;
   type: string;
-  properties?: Record<string, ValueExpr>;
+  properties?: Record<string, PropValue>;
   /** Posição no ecrã (fluxo 2D) e na cena 3D; o motor ignora. */
   position?: { x: number; y: number; z?: number };
   /** Aspeto na vista 3D; o motor ignora. */
@@ -116,6 +183,8 @@ export interface VisualSpec {
 export interface Link {
   from: string;
   to: string;
+  /** Saída de origem, nos objetos com várias saídas (ex.: ramos do Decidir). */
+  fromPort?: string;
   /** Peso para escolher entre várias saídas (por omissão 1). */
   weight?: number;
   /** Tempo de deslocação ao longo da ligação (por omissão 0). */
@@ -132,6 +201,12 @@ export interface Model {
   /** Aspeto das entidades na vista 3D. */
   entityVisual?: VisualSpec;
   parameters?: Record<string, ParameterDef>;
+  /** Recursos globais (usados pelos blocos Processo, Ocupar e Libertar). */
+  resources?: Record<string, { capacity: ValueExpr; description?: string }>;
+  /** Variáveis globais e o seu valor inicial. */
+  variables?: Record<string, number>;
+  /** Atributos declarados das entidades e o seu valor inicial. */
+  attributes?: Record<string, number>;
   objectTypes?: ObjectTypeDef[];
   objects: ObjectInstance[];
   links: Link[];
@@ -141,6 +216,12 @@ export interface Model {
 export interface ResolvedType {
   name: string;
   lineage: string[];
+  label?: string;
+  description?: string;
+  icon?: string;
+  group?: 'fluxo' | 'objetos';
+  shape?: 'box' | 'diamond';
+  outputs?: ObjectTypeDef['outputs'];
   properties: Record<string, PropertyDef>;
   states: Record<string, number>;
   processes: Record<string, Step[]>;
@@ -163,6 +244,12 @@ export function resolveType(name: string, types: Map<string, ObjectTypeDef>, see
   return {
     name,
     lineage: [...base.lineage, name],
+    label: def.extends ? def.label ?? def.name : def.label,
+    description: def.description ?? base.description,
+    icon: def.icon ?? base.icon,
+    group: def.group ?? base.group,
+    shape: def.shape ?? base.shape,
+    outputs: def.outputs ?? base.outputs,
     properties: { ...base.properties, ...clone(def.properties ?? {}) },
     states: { ...base.states, ...(def.states ?? {}) },
     processes: { ...base.processes, ...clone(def.processes ?? {}) },
@@ -220,6 +307,56 @@ export function validateModel(model: Model, library: ObjectTypeDef[]): string[] 
     if (!ids.has(l.from)) errors.push(`Ligação a partir de objeto inexistente: ${l.from}`);
     if (!ids.has(l.to)) errors.push(`Ligação para objeto inexistente: ${l.to}`);
   }
+  // Saídas, expressões e recursos de cada objeto
+  const known = knownNames(model);
+  for (const obj of model.objects) {
+    let t: ResolvedType;
+    try {
+      t = resolveType(obj.type, types);
+    } catch {
+      continue;
+    }
+    const props = instanceProps(t, obj);
+    const ports = outputPorts(t, props);
+    const out = model.links.filter((l) => l.from === obj.id);
+    for (const l of out) {
+      const port = l.fromPort ?? 'out';
+      if (!ports.includes(port)) errors.push(`${obj.id}: a ligação para ${l.to} sai de uma saída que não existe (${port})`);
+    }
+    if (t.group === 'fluxo') {
+      for (const port of ports) {
+        const n = out.filter((l) => (l.fromPort ?? 'out') === port).length;
+        const nice = port === 'out' ? '' : ` "${port}"`;
+        if (n === 0) errors.push(`${obj.id}: a saída${nice} não está ligada`);
+        if (n > 1) errors.push(`${obj.id}: a saída${nice} tem mais de uma ligação`);
+      }
+    }
+    for (const [k, def] of Object.entries(t.properties)) {
+      if (def.showIf && !def.showIf.in.includes(String(props[def.showIf.prop]))) continue;
+      const v = props[k];
+      const where = `${obj.id} (${def.label ?? k})`;
+      if (def.kind === 'resource') {
+        if (!v || typeof v !== 'string') errors.push(`${where}: escolha um recurso`);
+        else if (!known.resources.has(v)) errors.push(`${where}: o recurso ${v} não existe`);
+      } else if (def.kind === 'branches' && Array.isArray(v)) {
+        const names = new Set<string>();
+        for (const b of v as Branch[]) {
+          if (!b.name) errors.push(`${where}: há um ramo sem nome`);
+          if (names.has(b.name)) errors.push(`${where}: ramo repetido ${b.name}`);
+          names.add(b.name);
+          checkValue(b.value, `${where}, ramo ${b.name}`, known, errors);
+        }
+      } else if (def.kind === 'assignments' && Array.isArray(v)) {
+        for (const a of v as Assignment[]) {
+          if (!a.target) errors.push(`${where}: há uma atribuição sem alvo`);
+          checkValue(a.value, `${where}, ${a.target}`, known, errors);
+        }
+      } else if (!def.kind || !TEXT_KINDS.includes(def.kind)) {
+        checkValue(v as ValueExpr, where, known, errors);
+      }
+    }
+  }
+  for (const [name, r] of Object.entries(model.resources ?? {})) checkValue(r.capacity, `Recurso ${name}`, known, errors);
   // Parâmetros usados mas não declarados
   const declared = new Set(Object.keys(model.parameters ?? {}));
   const used = new Set<string>();
@@ -276,7 +413,7 @@ export function validateType(t: ResolvedType): string[] {
           if (st.else) walk(st.else, proc, depth + 1);
           break;
         case 'execute':
-          if (!(st.process in t.processes)) errors.push(`${where(proc)}: chama o processo inexistente ${st.process}`);
+          if (typeof st.process === 'string' && !(st.process in t.processes)) errors.push(`${where(proc)}: chama o processo inexistente ${st.process}`);
           break;
         case 'assign':
           if (!st.state && !st.entityState) errors.push(`${where(proc)}: assign sem destino`);
@@ -290,4 +427,70 @@ export function validateType(t: ResolvedType): string[] {
   };
   for (const [name, steps] of Object.entries(t.processes)) walk(steps, name, 0);
   return errors;
+}
+
+/** Valores das propriedades de um objeto (omissões do tipo + valores da instância). */
+export function instanceProps(t: ResolvedType, obj: ObjectInstance): Record<string, PropValue> {
+  const props: Record<string, PropValue> = {};
+  for (const [k, def] of Object.entries(t.properties)) props[k] = def.default;
+  return Object.assign(props, obj.properties ?? {});
+}
+
+/** Nomes das saídas de um objeto. Um objeto com uma só saída usa o nome "out". */
+export function outputPorts(t: ResolvedType, props: Record<string, PropValue>): string[] {
+  if (t.outputs) {
+    const fromProp = t.outputs.fromProp && Array.isArray(props[t.outputs.fromProp]) ? (props[t.outputs.fromProp] as Branch[]).map((b) => b.name) : [];
+    return [...(t.outputs.fixed ?? []), ...fromProp, ...(t.outputs.extra ?? [])];
+  }
+  return JSON.stringify(t.processes).includes('"transfer"') ? ['out'] : [];
+}
+
+/** Um tipo recebe entidades se tiver o processo OnEntered. */
+export function hasInput(t: ResolvedType): boolean {
+  return !!t.processes.OnEntered;
+}
+
+export interface KnownNames {
+  values: Set<string>;
+  queues: Set<string>;
+  resources: Set<string>;
+  variables: Set<string>;
+}
+
+/** Nomes que as expressões podem usar. */
+export function knownNames(model: Model): KnownNames {
+  const values = new Set<string>(['createTime', 'entityType']);
+  Object.keys(model.parameters ?? {}).forEach((n) => values.add(n));
+  Object.keys(model.variables ?? {}).forEach((n) => values.add(n));
+  Object.keys(model.attributes ?? {}).forEach((n) => values.add(n));
+  // atributos criados por blocos Atribuir
+  for (const o of model.objects)
+    for (const v of Object.values(o.properties ?? {}))
+      if (Array.isArray(v)) for (const a of v as Assignment[]) if (a && typeof a.target === 'string' && a.target) values.add(a.target);
+  const queues = new Set(model.objects.map((o) => `Fila_${o.id}`));
+  const resources = new Set([...Object.keys(model.resources ?? {}), ...model.objects.map((o) => o.id)]);
+  return { values, queues, resources, variables: new Set(Object.keys(model.variables ?? {})) };
+}
+
+/** Verifica uma expressão (texto) ou as expressões dentro de uma distribuição. */
+function checkValue(v: unknown, where: string, known: KnownNames, errors: string[]): void {
+  if (typeof v === 'string') {
+    try {
+      const r = references(v);
+      for (const n of r.names) if (!known.values.has(n)) errors.push(`${where}: nome desconhecido "${n}" na expressão ${v}`);
+      for (const q of r.queues) if (!known.queues.has(q)) errors.push(`${where}: fila desconhecida ${q}`);
+      for (const res of r.resources) if (!known.resources.has(res)) errors.push(`${where}: recurso desconhecido ${res}`);
+    } catch (e) {
+      errors.push(`${where}: ${(e as Error).message} em "${v}"`);
+    }
+  } else if (Array.isArray(v)) v.forEach((x) => checkValue(x, where, known, errors));
+  else if (v && typeof v === 'object')
+    for (const [k, x] of Object.entries(v)) if (!['prop', 'param', 'state', 'entityState', 'var', 'dist'].includes(k)) checkValue(x, where, known, errors);
+}
+
+/** Verifica uma expressão escrita no editor: devolve a primeira mensagem de erro, ou null. */
+export function checkExpression(model: Model, src: string): string | null {
+  const errors: string[] = [];
+  checkValue(src, '', knownNames(model), errors);
+  return errors.length ? errors[0].replace(/^: /, '') : null;
 }

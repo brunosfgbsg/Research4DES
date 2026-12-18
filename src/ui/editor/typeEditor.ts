@@ -18,7 +18,7 @@ import {
   typeDef,
   typeUsage,
 } from '../../app/modelOps';
-import { SYSTEM_VARS, type CompareOp, type PropertyDef, type ResolvedType, type Step, type ValueExpr } from '../../engine';
+import { SYSTEM_VARS, type CompareOp, type PropertyDef, type PropValue, type ResolvedType, type Step, type ValueExpr } from '../../engine';
 import { esc } from '../util';
 import { DIST_FIELDS, DIST_LABELS } from './inspector';
 
@@ -34,6 +34,9 @@ const STEP_LABELS: Record<Step['step'], string> = {
   decide: 'Decidir (decide)',
   execute: 'Correr outro processo (execute)',
   tally: 'Registar estatística (tally)',
+  route: 'Encaminhar por ramos (route)',
+  assignList: 'Fazer atribuições (assignList)',
+  record: 'Registar (record)',
 };
 
 const NEW_STEP: Record<Step['step'], () => Step> = {
@@ -48,6 +51,9 @@ const NEW_STEP: Record<Step['step'], () => Step> = {
   decide: () => ({ step: 'decide', probability: 0.5, then: [], else: [] }),
   execute: () => ({ step: 'execute', process: 'OnEntered' }),
   tally: () => ({ step: 'tally', name: 'MinhaEstatistica', value: { var: 'entityAge' } }),
+  route: () => ({ step: 'route', mode: 'Probabilidade', branches: { prop: 'Ramos' } }),
+  assignList: () => ({ step: 'assignList', from: { prop: 'Atribuicoes' } }),
+  record: () => ({ step: 'record', name: 'MinhaEstatistica', kind: 'Contagem' }),
 };
 
 const VAR_LABELS: Record<string, string> = {
@@ -279,8 +285,10 @@ function kindLabel(pd: PropertyDef): string {
   return pd.kind === 'distribution' ? 'distribuição' : pd.kind === 'integer' ? 'inteiro' : 'número';
 }
 
-function defaultLabel(v: ValueExpr): string {
+function defaultLabel(v: PropValue): string {
   if (v === null) return 'sem valor';
+  if (Array.isArray(v)) return `${v.length} itens`;
+  if (typeof v === 'string') return v;
   if (typeof v === 'number') return String(v);
   if (typeof v === 'object' && 'dist' in v) return DIST_LABELS[String(v.dist)] ?? String(v.dist);
   return formatScalar(v);
@@ -443,7 +451,29 @@ function stepCard(steps: Step[], i: number, ctx: Ctx): HTMLElement {
       nested('else', 'Se não');
       break;
     }
+    case 'route':
+    case 'assignList':
+    case 'record': {
+      const info = document.createElement('p');
+      info.className = 'muted small';
+      const ref = (r: unknown) => (r && typeof r === 'object' && 'prop' in r ? `propriedade ${(r as { prop: string }).prop}` : String(r));
+      info.textContent =
+        st.step === 'route'
+          ? `Ramos da ${ref(st.branches)}; modo: ${ref(st.mode)}.`
+          : st.step === 'assignList'
+            ? `Atribuições da ${ref(st.from)}.`
+            : `Nome: ${ref(st.name)}; tipo: ${ref(st.kind)}.`;
+      body.append(info);
+      break;
+    }
     case 'execute': {
+      if (typeof st.process !== 'string') {
+        const info = document.createElement('p');
+        info.className = 'muted small';
+        info.textContent = `Processo indicado pela propriedade ${st.process.prop}.`;
+        body.append(info);
+        break;
+      }
       const sel = document.createElement('select');
       sel.innerHTML = Object.keys(ctx.t.processes).map((p) => `<option>${esc(p)}</option>`).join('');
       sel.value = st.process;

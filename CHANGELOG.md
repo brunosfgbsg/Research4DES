@@ -3,6 +3,21 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.0.6 · 2026-12-18
+
+Blocos lógicos do fluxo do processo e interface alinhados com os documentos do projeto.
+
+- Linguagem de expressões em todas as propriedades: números, parâmetros, variáveis e atributos; TNOW; aritmética, comparações, and/or/not e if(); funções matemáticas; distribuições UNIF, EXPO, NORM, TRIA, LOGN, ERLA, WEIB, GAMM; estado das filas (NEF, TMF, TXF, NMF, NXF, NTF) e dos recursos (NRO, NRL, CR, NMO, NXO, TUR).
+- Construtor de expressões ƒx ao lado de cada campo, com as funções, filas, recursos e valores do modelo, e verificação enquanto se escreve.
+- Recursos partilhados, variáveis globais e atributos das entidades, no novo separador Dados (com renomear, apagar e "usado em"). Renomear um objeto ou recurso atualiza as expressões que o referem.
+- Filas Fila_<bloco> com disciplina FIFO, LIFO, menor valor primeiro (LVF) ou maior valor primeiro (HVF) de um atributo, e estatísticas próprias (número médio e máximo, tempo médio e máximo, entradas).
+- Blocos do fluxo do processo na paleta: Criar, Processo (ocupar/esperar/libertar), Decidir (losango, por probabilidade ou condição, vários ramos e Senão), Atribuir, Ocupar recurso, Libertar recurso, Esperar, Registar (intervalo, entre passagens, contagem, expressão) e Eliminar. Os objetos Source, Server e Sink ficam no grupo "Objetos".
+- Cada saída dos blocos tem uma só ligação; o Decidir tem uma saída por ramo (1.º à direita, Senão em baixo, 2.º em cima) e as ligações acompanham quando se renomeia ou apaga um ramo. Saídas por ligar aparecem destacadas e são apontadas antes de correr.
+- Um Processo novo cria logo o seu recurso; Ocupar e Libertar usam o recurso existente.
+- Estatísticas por tipo de entidade (Tipo_<tipo>) quando há vários tipos.
+- Exemplos novos: Banco com 2 caixas (M/M/2, confere com a teoria), Oficina com urgências (fila por prioridade) e Call center com desistências (Decidir por condição sobre NEF). O Banco passa a ser o modelo inicial.
+- Vista 3D com formas para os novos blocos.
+
 ## v0.0.5 · 2026-12-17
 
 Editor de processos por bloco.

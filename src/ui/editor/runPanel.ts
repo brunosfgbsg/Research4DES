@@ -19,8 +19,21 @@ const STAT_LABELS: Record<string, string> = {
   TempoEspera: 'Tempo médio de espera',
   Processadas: 'Entidades processadas',
   Destruidas: 'Entidades destruídas',
+  NumeroMedio: 'Nº médio na fila',
+  NumeroMaximo: 'Nº máximo na fila',
+  TempoMedio: 'Tempo médio na fila',
+  TempoMaximo: 'Tempo máximo na fila',
+  Entradas: 'Entradas na fila',
+  OcupadosMedio: 'Nº médio ocupado',
+  OcupadosMaximo: 'Nº máximo ocupado',
+  Media: 'Média',
+  DesvioPadrao: 'Desvio-padrão',
+  Minimo: 'Mínimo',
+  Maximo: 'Máximo',
+  Observacoes: 'Observações',
+  Contagem: 'Contagem',
 };
-const COUNTS = new Set(['Saidas', 'Criadas', 'FilaMaxima', 'Processadas', 'Destruidas']);
+const COUNTS = new Set(['Saidas', 'Criadas', 'FilaMaxima', 'Processadas', 'Destruidas', 'NumeroMaximo', 'Entradas', 'OcupadosMaximo', 'Observacoes', 'Contagem']);
 
 const CONFIG_KEY = 'r4des.runConfig';
 type RunSettings = Required<Pick<ExperimentConfig, 'length' | 'warmup' | 'replications' | 'seed' | 'confidence'>>;
@@ -56,7 +69,7 @@ export function createRunPanel(store: EditorStore): RunPanel {
         </select></label>
       <button type="submit" class="btn primary">Correr</button>
     </form>
-    <p class="muted small">Os parâmetros usam o valor definido no separador Parâmetros.</p>
+    <p class="muted small">Os parâmetros usam o valor definido no separador Dados.</p>
     <p class="status" aria-live="polite"></p>
     <div class="results-box"></div>`;
   const form = el.querySelector<HTMLFormElement>('form')!;

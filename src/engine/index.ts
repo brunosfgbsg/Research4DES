@@ -8,3 +8,4 @@ export * from './rng';
 export * from './simulation';
 export * from './statistics';
 export * from './examples';
+export * from './expressions';

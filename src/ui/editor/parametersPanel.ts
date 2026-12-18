@@ -3,9 +3,55 @@
  * geração de cenários) fazem variar entre os limites mínimo e máximo.
  */
 import type { EditorStore } from '../../app/editorStore';
-import { parameterUsage, removeParameter, renameParameter, setParameter, uniqueParamName } from '../../app/modelOps';
+import {
+  addData,
+  dataUsage,
+  formatExpression,
+  parameterUsage,
+  parseExpression,
+  removeData,
+  removeParameter,
+  renameData,
+  renameParameter,
+  setData,
+  setParameter,
+  uniqueDataName,
+  uniqueParamName,
+  type DataKind,
+} from '../../app/modelOps';
+import { checkExpression } from '../../engine';
 import type { ParameterDef } from '../../engine';
 import { esc } from '../util';
+
+const DATA: { kind: DataKind; title: string; help: string; empty: string; add: string; base: string; valueLabel: string }[] = [
+  {
+    kind: 'resources',
+    title: 'Recursos',
+    help: 'Capacidade partilhada por vários blocos (Processo, Ocupar, Libertar). A capacidade pode ser um número ou um parâmetro.',
+    empty: 'Ainda não há recursos.',
+    add: 'Acrescentar recurso',
+    base: 'Recurso',
+    valueLabel: 'Capacidade',
+  },
+  {
+    kind: 'variables',
+    title: 'Variáveis globais',
+    help: 'Valores do sistema que os blocos Atribuir podem mudar e as expressões podem ler.',
+    empty: 'Ainda não há variáveis.',
+    add: 'Acrescentar variável',
+    base: 'Variavel',
+    valueLabel: 'Valor inicial',
+  },
+  {
+    kind: 'attributes',
+    title: 'Atributos das entidades',
+    help: 'Cada entidade tem o seu valor. Aqui define-se o valor inicial; o bloco Atribuir muda-o.',
+    empty: 'Ainda não há atributos declarados (o Atribuir também os cria).',
+    add: 'Acrescentar atributo',
+    base: 'Atributo',
+    valueLabel: 'Valor inicial',
+  },
+];
 
 export function createParametersPanel(store: EditorStore, onMessage: (msg: string, isError?: boolean) => void): HTMLElement {
   const el = document.createElement('div');
@@ -14,7 +60,7 @@ export function createParametersPanel(store: EditorStore, onMessage: (msg: strin
 
   function render(): void {
     const params = store.model.parameters ?? {};
-    const key = JSON.stringify([params, store.model.objects.map((o) => o.properties)]);
+    const key = JSON.stringify([params, store.model.resources, store.model.variables, store.model.attributes, store.model.objects.map((o) => o.properties)]);
     if (key === lastKey) return;
     lastKey = key;
     const entries = Object.entries(params);
@@ -26,7 +72,9 @@ export function createParametersPanel(store: EditorStore, onMessage: (msg: strin
         ${entries.length === 0 ? '<p class="muted small">Ainda não há parâmetros.</p>' : ''}
         ${entries.map(([name, p]) => card(name, p, parameterUsage(store.model, name))).join('')}
       </div>
-      <button type="button" class="btn" id="p-add">Acrescentar parâmetro</button>`;
+      <button type="button" class="btn" id="p-add">Acrescentar parâmetro</button>
+      ${DATA.map((d) => dataSection(d)).join('')}`;
+    bindData();
 
     el.querySelector('#p-add')!.addEventListener('click', () => {
       store.edit((m) => setParameter(m, uniqueParamName(m), { default: 1 }));
@@ -62,6 +110,71 @@ export function createParametersPanel(store: EditorStore, onMessage: (msg: strin
       );
       c.querySelector('[data-del]')!.addEventListener('click', () => store.edit((m) => removeParameter(m, name)));
     });
+  }
+
+  function dataSection(d: (typeof DATA)[number]): string {
+    const rec = (store.model[d.kind] ?? {}) as Record<string, unknown>;
+    const entries = Object.entries(rec);
+    return `<h3>${d.title}</h3>
+      <p class="muted small">${d.help}</p>
+      <div class="data-list" data-kind="${d.kind}">
+        ${entries.length === 0 ? `<p class="muted small">${d.empty}</p>` : ''}
+        ${entries
+          .map(([name, v]) => {
+            const val = d.kind === 'resources' ? formatExpression((v as { capacity: unknown }).capacity) : String(v);
+            const used = dataUsage(store.model, name);
+            return `<div class="data-row" data-name="${esc(name)}">
+              <input data-f="name" value="${esc(name)}" aria-label="Nome">
+              <input data-f="value" value="${esc(val)}" aria-label="${d.valueLabel}" title="${d.valueLabel}" inputmode="decimal">
+              <button type="button" class="icon-btn small" data-del title="Apagar">✕</button>
+              <span class="muted small data-used">${used.length ? `Usado em: ${used.map(esc).join(', ')}` : 'Não está a ser usado.'}</span>
+            </div>`;
+          })
+          .join('')}
+      </div>
+      <button type="button" class="btn" data-add="${d.kind}">${d.add}</button>`;
+  }
+
+  function bindData(): void {
+    el.querySelectorAll<HTMLButtonElement>('[data-add]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const d = DATA.find((x) => x.kind === b.dataset.add)!;
+        store.edit((m) => addData(m, d.kind, uniqueDataName(m, d.base), d.kind === 'resources' ? 1 : 0));
+      }),
+    );
+    el.querySelectorAll<HTMLElement>('.data-list').forEach((list) => {
+      const kind = list.dataset.kind as DataKind;
+      list.querySelectorAll<HTMLElement>('.data-row').forEach((row) => {
+        const name = row.dataset.name!;
+        const get = (f: string) => row.querySelector<HTMLInputElement>(`[data-f="${f}"]`)!;
+        get('name').addEventListener('change', () => fail(store.edit((m) => renameData(m, kind, name, get('name').value.trim()))));
+        get('value').addEventListener('change', () =>
+          fail(
+            store.edit((m) => {
+              const v = parseExpression(get('value').value);
+              if (kind !== 'resources') {
+                if (typeof v !== 'number') return 'O valor inicial tem de ser um número.';
+                return void setData(m, kind, name, v);
+              }
+              if (v === null) return 'Indique a capacidade.';
+              if (typeof v === 'string') {
+                const e = checkExpression(m, v);
+                if (e) return e;
+              } else if (!(v >= 0)) return 'A capacidade tem de ser positiva.';
+              setData(m, kind, name, v);
+            }),
+          ),
+        );
+        row.querySelector('[data-del]')!.addEventListener('click', () => store.edit((m) => removeData(m, kind, name)));
+      });
+    });
+  }
+
+  function fail(err: string | null): void {
+    if (!err) return;
+    onMessage(err, true);
+    lastKey = '';
+    render();
   }
 
   function card(name: string, p: ParameterDef, usedBy: string[]): string {

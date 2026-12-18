@@ -4,20 +4,45 @@
  * Funcionamento: cada entidade (ou cada objeto, no caso de processos como o OnRunStart da
  * Source) é conduzida por um "token" que executa os passos do processo do objeto onde está.
  * Um token pára num delay (marca um evento futuro) ou num seize sem capacidade livre (fica
- * na fila do objeto), e continua quando o evento chega ou a capacidade é libertada.
+ * na fila do bloco), e continua quando o evento chega ou a capacidade é libertada.
+ *
+ * Recursos: cada objeto com capacidade (ex.: Server) tem um recurso próprio com o seu nome;
+ * os recursos globais do modelo servem os blocos Processo, Ocupar e Libertar.
+ * Filas: cada bloco onde se pode esperar tem a fila Fila_<nome do bloco>, com disciplina
+ * FIFO, LIFO, LVF (menor valor de atributo primeiro) ou HVF (maior valor primeiro).
  */
 import { EventCalendar } from './calendar';
 import { sample, type DistSpec } from './distributions';
+import { compile, type ExprContext, type Value } from './expressions';
 import { BASE_LIBRARY } from './library';
-import { resolveType, typeMap, validateModel, type Link, type Model, type ObjectTypeDef, type ResolvedType, type Step, type ValueExpr } from './model';
+import {
+  instanceProps,
+  resolveType,
+  typeMap,
+  validateModel,
+  type Assignment,
+  type Branch,
+  type Link,
+  type Model,
+  type ObjectTypeDef,
+  type PropValue,
+  type QueueDiscipline,
+  type ResolvedType,
+  type Step,
+  type TextRef,
+  type ValueExpr,
+} from './model';
 import { RandomStream, seedState } from './rng';
 import { Tally, TimeWeighted } from './statistics';
+
+export const DEFAULT_ENTITY_TYPE = 'Entidade';
 
 export interface Entity {
   id: number;
   createdAt: number;
-  /** Atributos da entidade (assign com entityState). */
-  states: Record<string, number>;
+  type: string;
+  /** Atributos da entidade. */
+  states: Record<string, Value>;
 }
 
 /** Acontecimentos que a animação (2D ou 3D) pode seguir. */
@@ -65,24 +90,41 @@ interface Waiting {
   token: Token;
   units: number;
   since: number;
+  key: number;
+  resource: ResRt;
+}
+
+interface QueueRt {
+  name: string;
+  items: Waiting[];
+  discipline: QueueDiscipline;
+  attribute?: string;
+  owner: ObjRuntime;
+  length: TimeWeighted;
+  wait: Tally;
+  entries: number;
+}
+
+interface ResRt {
+  name: string;
+  capacity: number;
+  busy: number;
+  busyTW: TimeWeighted;
+  queues: Set<QueueRt>;
+  /** Objeto dono, para os recursos próprios dos objetos com capacidade. */
+  owner?: ObjRuntime;
 }
 
 interface ObjRuntime {
   id: string;
   type: ResolvedType;
-  props: Record<string, ValueExpr>;
+  props: Record<string, PropValue>;
   states: Record<string, number>;
   rng: RandomStream;
   links: Link[];
-  totalWeight: number;
-  hasCapacity: boolean;
-  capacity: number;
-  busy: number;
-  queue: Waiting[];
+  ownResource?: ResRt;
+  lastResource?: ResRt;
   st: {
-    queueLength: TimeWeighted;
-    inService: TimeWeighted;
-    waitingTime: Tally;
     timeInSystem: Tally;
     custom: Map<string, Tally>;
     entered: number;
@@ -92,6 +134,19 @@ interface ObjRuntime {
   };
 }
 
+interface RecordStat {
+  tally: Tally;
+  count: number;
+  last?: number;
+}
+
+interface TypeStat {
+  created: number;
+  out: number;
+  time: Tally;
+  wip: TimeWeighted;
+}
+
 const MAX_STEPS_PER_EVENT = 1_000_000;
 
 export class Simulation {
@@ -99,14 +154,21 @@ export class Simulation {
   now = 0;
   private calendar = new EventCalendar();
   private objects = new Map<string, ObjRuntime>();
+  private resources = new Map<string, ResRt>();
+  private queues = new Map<string, QueueRt>();
+  private records = new Map<string, RecordStat>();
+  private typeStats = new Map<string, TypeStat>();
+  private vars: Record<string, Value> = {};
   private params: Record<string, number>;
   private nextEntityId = 1;
   private wip: TimeWeighted;
   private systemTime = new Tally();
   private trace?: (e: TraceEvent) => void;
   private stepBudget = 0;
-  /** Entidade do token em execução (contexto das expressões). */
+  /** Contexto das expressões: entidade e objeto do token em execução. */
   private currentEntity: Entity | null = null;
+  private currentObj: ObjRuntime | null = null;
+  private ctx: ExprContext;
 
   constructor(model: Model, opts: Omit<ReplicationOptions, 'length' | 'warmup'> = {}) {
     const library = opts.library ?? BASE_LIBRARY;
@@ -121,45 +183,50 @@ export class Simulation {
       if (!(name in this.params)) throw new Error(`Parâmetro desconhecido: ${name}`);
       this.params[name] = value;
     }
+    this.vars = { ...(model.variables ?? {}) };
+
+    this.ctx = {
+      now: () => this.now,
+      rng: () => {
+        if (!this.currentObj) throw new Error('Número aleatório fora de um objeto');
+        return this.currentObj.rng;
+      },
+      name: (id) => this.lookup(id),
+      queueStat: (fn, q) => this.queueStat(fn, q),
+      resourceStat: (fn, r) => this.resourceStat(fn, r),
+    };
 
     const types = typeMap(model, library);
     const base = seedState(opts.seed);
     const rep = opts.replication ?? 0;
     model.objects.forEach((inst, index) => {
       const type = resolveType(inst.type, types);
-      const props: Record<string, ValueExpr> = {};
-      for (const [k, def] of Object.entries(type.properties)) props[k] = def.default;
-      Object.assign(props, inst.properties ?? {});
-      const links = model.links.filter((l) => l.from === inst.id);
       this.objects.set(inst.id, {
         id: inst.id,
         type,
-        props,
+        props: instanceProps(type, inst),
         states: { ...type.states },
         // Um stream por objeto; a réplica escolhe o substream (números aleatórios comuns).
         rng: RandomStream.create(base, index, rep),
-        links,
-        totalWeight: links.reduce((s, l) => s + (l.weight ?? 1), 0),
-        hasCapacity: type.capacityProperty in type.properties,
-        capacity: Infinity,
-        busy: 0,
-        queue: [],
-        st: {
-          queueLength: new TimeWeighted(),
-          inService: new TimeWeighted(),
-          waitingTime: new Tally(),
-          timeInSystem: new Tally(),
-          custom: new Map(),
-          entered: 0,
-          exited: 0,
-          created: 0,
-          destroyed: 0,
-        },
+        links: model.links.filter((l) => l.from === inst.id),
+        st: { timeInSystem: new Tally(), custom: new Map(), entered: 0, exited: 0, created: 0, destroyed: 0 },
       });
     });
     this.wip = new TimeWeighted();
+    // Recursos globais
+    for (const [name, r] of Object.entries(model.resources ?? {})) {
+      const res: ResRt = { name, capacity: Infinity, busy: 0, busyTW: new TimeWeighted(), queues: new Set() };
+      this.resources.set(name, res);
+      res.capacity = this.evalNum(r.capacity, null, null);
+    }
+    // Recursos próprios dos objetos com capacidade
     for (const o of this.objects.values()) {
-      if (o.hasCapacity) o.capacity = this.eval({ prop: o.type.capacityProperty }, o);
+      if (o.type.capacityProperty in o.type.properties) {
+        const cap = this.evalNum({ prop: o.type.capacityProperty }, o, null);
+        const r: ResRt = { name: o.id, capacity: cap, busy: 0, busyTW: new TimeWeighted(), queues: new Set(), owner: o };
+        o.ownResource = r;
+        if (!this.resources.has(o.id)) this.resources.set(o.id, r);
+      }
     }
   }
 
@@ -187,6 +254,7 @@ export class Simulation {
       this.now = ev.time;
       this.stepBudget = MAX_STEPS_PER_EVENT;
       ev.action();
+      this.afterEvent();
     }
     if (t > this.now) this.now = t;
   }
@@ -210,7 +278,14 @@ export class Simulation {
   objectState(id: string): { queue: number[]; busy: number; capacity: number } | undefined {
     const o = this.objects.get(id);
     if (!o) return undefined;
-    return { queue: o.queue.map((w) => w.token.entity?.id ?? -1), busy: o.busy, capacity: o.capacity };
+    const q = this.queues.get(`Fila_${id}`);
+    const r = o.ownResource ?? o.lastResource;
+    return { queue: q ? q.items.map((w) => w.token.entity?.id ?? -1) : [], busy: r?.busy ?? 0, capacity: r?.capacity ?? Infinity };
+  }
+
+  /** Chamado depois de cada acontecimento (os blocos Reter e Juntar usam isto). */
+  protected afterEvent(): void {
+    /* reservado */
   }
 
   private resetStatistics(): void {
@@ -218,12 +293,26 @@ export class Simulation {
     this.wip.reset(t);
     this.systemTime.reset();
     for (const o of this.objects.values()) {
-      o.st.queueLength.reset(t);
-      o.st.inService.reset(t);
-      o.st.waitingTime.reset();
       o.st.timeInSystem.reset();
-      o.st.custom.forEach((t) => t.reset());
+      o.st.custom.forEach((x) => x.reset());
       o.st.entered = o.st.exited = o.st.created = o.st.destroyed = 0;
+    }
+    for (const q of this.queues.values()) {
+      q.length.reset(t);
+      q.wait.reset();
+      q.entries = 0;
+    }
+    const all = new Set<ResRt>(this.resources.values());
+    for (const o of this.objects.values()) if (o.ownResource) all.add(o.ownResource);
+    for (const r of all) r.busyTW.reset(t);
+    for (const r of this.records.values()) {
+      r.tally.reset();
+      r.count = 0;
+    }
+    for (const s of this.typeStats.values()) {
+      s.created = s.out = 0;
+      s.time.reset();
+      s.wip.reset(t);
     }
   }
 
@@ -235,36 +324,152 @@ export class Simulation {
     r['Sistema.EmSistemaMedio'] = this.wip.average(t);
     r['Sistema.Saidas'] = this.systemTime.count;
     r['Sistema.Debito'] = this.systemTime.count / span;
+    const ownQueues = new Set<string>();
     for (const o of this.objects.values()) {
       const id = o.id;
       if (o.type.processes.OnRunStart) r[`${id}.Criadas`] = o.st.created;
-      if (o.hasCapacity) {
-        r[`${id}.Utilizacao`] = Number.isFinite(o.capacity) ? o.st.inService.average(t) / o.capacity : NaN;
-        r[`${id}.EmServicoMedio`] = o.st.inService.average(t);
-        r[`${id}.FilaMedia`] = o.st.queueLength.average(t);
-        r[`${id}.FilaMaxima`] = o.st.queueLength.max;
-        r[`${id}.TempoEspera`] = o.st.waitingTime.mean;
+      if (o.ownResource) {
+        const res = o.ownResource;
+        const q = this.queues.get(`Fila_${id}`);
+        if (q) ownQueues.add(q.name);
+        r[`${id}.Utilizacao`] = Number.isFinite(res.capacity) ? res.busyTW.average(t) / res.capacity : NaN;
+        r[`${id}.EmServicoMedio`] = res.busyTW.average(t);
+        r[`${id}.FilaMedia`] = q ? q.length.average(t) : 0;
+        r[`${id}.FilaMaxima`] = q ? q.length.max : 0;
+        r[`${id}.TempoEspera`] = q ? q.wait.mean : NaN;
         r[`${id}.Processadas`] = o.st.exited;
       }
-      for (const [name, t] of o.st.custom) r[`${id}.${name}`] = t.mean;
+      for (const [name, x] of o.st.custom) r[`${id}.${name}`] = x.mean;
       if (o.st.destroyed > 0 || o.st.timeInSystem.count > 0) {
         r[`${id}.Destruidas`] = o.st.destroyed;
         r[`${id}.TempoEmSistema`] = o.st.timeInSystem.mean;
       }
     }
+    for (const q of this.queues.values()) {
+      if (ownQueues.has(q.name)) continue;
+      r[`${q.name}.NumeroMedio`] = q.length.average(t);
+      r[`${q.name}.NumeroMaximo`] = q.length.max;
+      r[`${q.name}.TempoMedio`] = q.wait.count ? q.wait.mean : 0;
+      r[`${q.name}.TempoMaximo`] = q.wait.count ? q.wait.max : 0;
+      r[`${q.name}.Entradas`] = q.entries;
+    }
+    for (const [name, res] of this.resources) {
+      if (res.owner) continue;
+      r[`${name}.Utilizacao`] = res.capacity > 0 ? res.busyTW.average(t) / res.capacity : NaN;
+      r[`${name}.OcupadosMedio`] = res.busyTW.average(t);
+      r[`${name}.OcupadosMaximo`] = res.busyTW.max;
+    }
+    for (const [name, s] of this.records) {
+      if (s.tally.count === 0 && s.count > 0) {
+        r[`${name}.Contagem`] = s.count;
+        continue;
+      }
+      r[`${name}.Media`] = s.tally.mean;
+      r[`${name}.DesvioPadrao`] = s.tally.variance ** 0.5;
+      r[`${name}.Minimo`] = s.tally.count ? s.tally.min : NaN;
+      r[`${name}.Maximo`] = s.tally.count ? s.tally.max : NaN;
+      r[`${name}.Observacoes`] = s.tally.count;
+    }
+    if ([...this.typeStats.keys()].some((k) => k !== DEFAULT_ENTITY_TYPE)) {
+      for (const [name, s] of this.typeStats) {
+        r[`Tipo_${name}.TempoEmSistema`] = s.time.mean;
+        r[`Tipo_${name}.EmSistemaMedio`] = s.wip.average(t);
+        r[`Tipo_${name}.Criadas`] = s.created;
+        r[`Tipo_${name}.Saidas`] = s.out;
+      }
+    }
     return r;
   }
 
-  /** Avalia uma expressão no contexto de um objeto. */
-  eval(expr: ValueExpr, obj: ObjRuntime, entity: Entity | null = this.currentEntity): number {
+  // ---------- expressões ----------
+
+  private lookup(id: string): Value {
+    const e = this.currentEntity;
+    if (e) {
+      if (id === 'createTime') return e.createdAt;
+      if (id === 'entityType') return e.type;
+      if (id in e.states) return e.states[id];
+    }
+    if (id in this.vars) return this.vars[id];
+    if (id in this.params) return this.params[id];
+    if (this.model.attributes && id in this.model.attributes) return this.model.attributes[id];
+    if (id === 'createTime' || id === 'entityType') throw new Error(`${id} só existe quando há uma entidade`);
+    // atributo ainda não atribuído a esta entidade
+    if (e) return 0;
+    throw new Error(`Nome desconhecido: ${id}`);
+  }
+
+  private queueStat(fn: string, name: string): number {
+    const q = this.queues.get(name);
+    if (!q) return 0;
+    switch (fn) {
+      case 'NEF':
+        return q.items.length;
+      case 'TMF':
+        return q.wait.count ? q.wait.mean : 0;
+      case 'TXF':
+        return q.wait.count ? q.wait.max : 0;
+      case 'NMF':
+        return q.length.average(this.now);
+      case 'NXF':
+        return q.length.max;
+      case 'NTF':
+        return q.entries;
+    }
+    throw new Error(`Função de fila desconhecida ${fn}`);
+  }
+
+  private resourceStat(fn: string, name: string): number {
+    const r = this.resources.get(name);
+    if (!r) throw new Error(`Recurso desconhecido: ${name}`);
+    switch (fn) {
+      case 'NRO':
+        return r.busy;
+      case 'NRL':
+        return r.capacity - r.busy;
+      case 'CR':
+        return r.capacity;
+      case 'NMO':
+        return r.busyTW.average(this.now);
+      case 'NXO':
+        return r.busyTW.max;
+      case 'TUR':
+        return r.capacity > 0 ? r.busyTW.average(this.now) / r.capacity : 0;
+    }
+    throw new Error(`Função de recurso desconhecida ${fn}`);
+  }
+
+  /** Avalia uma expressão (número, texto, distribuição, referência) no contexto de um objeto e entidade. */
+  evalValue(expr: ValueExpr | undefined, obj: ObjRuntime | null, entity: Entity | null = this.currentEntity): Value {
     if (expr === null || expr === undefined) return Infinity;
     if (typeof expr === 'number') return expr;
-    const e = expr as Record<string, unknown>;
+    const prevE = this.currentEntity;
+    const prevO = this.currentObj;
+    this.currentEntity = entity;
+    this.currentObj = obj;
+    try {
+      if (typeof expr === 'string') return compile(expr)(this.ctx);
+      return this.evalObject(expr as Record<string, unknown>, obj, entity);
+    } finally {
+      this.currentEntity = prevE;
+      this.currentObj = prevO;
+    }
+  }
+
+  evalNum(expr: ValueExpr | undefined, obj: ObjRuntime | null, entity: Entity | null = this.currentEntity): number {
+    const v = this.evalValue(expr, obj, entity);
+    if (typeof v !== 'number') throw new Error(`${obj?.id ?? 'Modelo'}: esperava um número e obtive "${v}"`);
+    return v;
+  }
+
+  private evalObject(e: Record<string, unknown>, obj: ObjRuntime | null, entity: Entity | null): Value {
+    const where = obj?.id ?? 'Modelo';
     if (typeof e.dist === 'string') {
+      if (!obj) throw new Error('Distribuição fora de um objeto');
       const spec: Record<string, unknown> = { dist: e.dist };
       for (const [k, v] of Object.entries(e)) {
         if (k === 'dist') continue;
-        spec[k] = Array.isArray(v) ? v.map((x) => this.eval(x as ValueExpr, obj, entity)) : this.eval(v as ValueExpr, obj, entity);
+        spec[k] = Array.isArray(v) ? v.map((x) => this.evalNum(x as ValueExpr, obj, entity)) : this.evalNum(v as ValueExpr, obj, entity);
       }
       return sample(spec as unknown as DistSpec, obj.rng);
     }
@@ -274,34 +479,34 @@ export class Simulation {
       return v;
     }
     if (typeof e.prop === 'string') {
-      if (!(e.prop in obj.props)) throw new Error(`${obj.id}: propriedade desconhecida ${e.prop}`);
-      return this.eval(obj.props[e.prop], obj, entity);
+      if (!obj || !(e.prop in obj.props)) throw new Error(`${where}: propriedade desconhecida ${e.prop}`);
+      return this.evalValue(obj.props[e.prop] as ValueExpr, obj, entity);
     }
     if (typeof e.state === 'string') {
-      const v = obj.states[e.state];
-      if (v === undefined) throw new Error(`${obj.id}: estado desconhecido ${e.state}`);
+      const v = obj?.states[e.state];
+      if (v === undefined) throw new Error(`${where}: estado desconhecido ${e.state}`);
       return v;
     }
-    if (typeof e.entityState === 'string') {
-      return entity?.states[e.entityState] ?? 0;
-    }
+    if (typeof e.entityState === 'string') return entity?.states[e.entityState] ?? 0;
     if (typeof e.var === 'string') {
+      const res = obj?.ownResource ?? obj?.lastResource;
+      const q = obj ? this.queues.get(`Fila_${obj.id}`) : undefined;
       switch (e.var) {
         case 'now':
           return this.now;
         case 'entityAge':
           return entity ? this.now - entity.createdAt : 0;
         case 'queueLength':
-          return obj.queue.length;
+          return q?.items.length ?? 0;
         case 'busy':
-          return obj.busy;
+          return res?.busy ?? 0;
         case 'capacity':
-          return obj.capacity;
+          return res?.capacity ?? Infinity;
       }
-      throw new Error(`${obj.id}: variável desconhecida ${String(e.var)}`);
+      throw new Error(`${where}: variável desconhecida ${String(e.var)}`);
     }
     if (typeof e.op === 'string' && Array.isArray(e.args)) {
-      const a = (e.args as ValueExpr[]).map((x) => this.eval(x, obj, entity));
+      const a = (e.args as ValueExpr[]).map((x) => this.evalNum(x, obj, entity));
       switch (e.op) {
         case '+':
           return a.reduce((s, v) => s + v, 0);
@@ -317,7 +522,72 @@ export class Simulation {
           return Math.max(...a);
       }
     }
-    throw new Error(`${obj.id}: expressão inválida ${JSON.stringify(expr)}`);
+    throw new Error(`${where}: expressão inválida ${JSON.stringify(e)}`);
+  }
+
+  /** Texto literal ou valor de uma propriedade de texto. */
+  private text(ref: TextRef | undefined, obj: ObjRuntime): string | undefined {
+    if (ref === undefined) return undefined;
+    if (typeof ref === 'string') return ref;
+    const v = obj.props[ref.prop];
+    return v === null || v === undefined ? undefined : String(v);
+  }
+
+  // ---------- filas e recursos ----------
+
+  private queueFor(obj: ObjRuntime, discipline: QueueDiscipline, attribute: string | undefined, suffix = ''): QueueRt {
+    const name = `Fila_${obj.id}${suffix}`;
+    let q = this.queues.get(name);
+    if (!q) {
+      q = { name, items: [], discipline, attribute, owner: obj, length: new TimeWeighted(0, this.now < this.warmup ? 0 : this.warmup), wait: new Tally(), entries: 0 };
+      this.queues.set(name, q);
+    }
+    return q;
+  }
+
+  private enqueue(q: QueueRt, w: Waiting): void {
+    const items = q.items;
+    let pos = items.length;
+    if (q.discipline === 'LIFO') pos = 0;
+    else if (q.discipline === 'LVF') {
+      pos = items.findIndex((x) => x.key > w.key);
+      if (pos < 0) pos = items.length;
+    } else if (q.discipline === 'HVF') {
+      pos = items.findIndex((x) => x.key < w.key);
+      if (pos < 0) pos = items.length;
+    }
+    items.splice(pos, 0, w);
+    q.length.update(items.length, this.now);
+  }
+
+  private resourceFor(obj: ObjRuntime, name: string | undefined): ResRt {
+    if (!name) {
+      if (!obj.ownResource) throw new Error(`${obj.id}: este objeto não tem capacidade própria; indique um recurso`);
+      return obj.ownResource;
+    }
+    const r = this.resources.get(name);
+    if (!r) throw new Error(`${obj.id}: recurso desconhecido ${name}`);
+    return r;
+  }
+
+  /** Serve as entidades em espera por este recurso, enquanto houver capacidade. */
+  private allocate(res: ResRt): void {
+    for (;;) {
+      let best: QueueRt | null = null;
+      for (const q of res.queues) {
+        const head = q.items[0];
+        if (!head || head.resource !== res || res.busy + head.units > res.capacity) continue;
+        if (!best || head.since < best.items[0].since) best = q;
+      }
+      if (!best) return;
+      const w = best.items.shift()!;
+      best.length.update(best.items.length, this.now);
+      best.wait.record(this.now - w.since);
+      res.busy += w.units;
+      res.busyTW.update(res.busy, this.now);
+      this.emit('seize', w.token.obj, w.token.entity);
+      this.resume(w.token);
+    }
   }
 
   private emit(kind: TraceEvent['kind'], obj: ObjRuntime, entity?: Entity | null): void {
@@ -328,6 +598,17 @@ export class Simulation {
     this.calendar.schedule(this.now, () => this.execute(token));
   }
 
+  private typeStat(type: string): TypeStat {
+    let s = this.typeStats.get(type);
+    if (!s) {
+      s = { created: 0, out: 0, time: new Tally(), wip: new TimeWeighted(0, this.now < this.warmup ? 0 : this.warmup) };
+      this.typeStats.set(type, s);
+    }
+    return s;
+  }
+
+  // ---------- execução dos processos ----------
+
   /** Executa passos do token até ele parar (delay, fila) ou terminar. */
   private execute(token: Token): void {
     for (;;) {
@@ -337,115 +618,153 @@ export class Simulation {
       const frame = token.frames[token.frames.length - 1];
       if (!frame) return;
       if (frame.i >= frame.steps.length) {
-        if (frame.remaining !== undefined && --frame.remaining > 0) {
-          frame.i = 0;
-        } else {
-          token.frames.pop();
-        }
+        if (frame.remaining !== undefined && --frame.remaining > 0) frame.i = 0;
+        else token.frames.pop();
         continue;
       }
       const step = frame.steps[frame.i++];
       const obj = token.obj;
-      this.currentEntity = token.entity;
+      const ent = token.entity;
       switch (step.step) {
         case 'delay': {
-          const t = this.eval(step.time, obj);
+          const t = this.evalNum(step.time, obj, ent);
           if (!Number.isFinite(t)) return; // delay infinito: o token fica parado
           this.calendar.schedule(this.now + Math.max(0, t), () => this.execute(token));
           return;
         }
         case 'seize': {
-          const units = step.units === undefined ? 1 : this.eval(step.units, obj);
-          if (obj.queue.length === 0 && obj.busy + units <= obj.capacity) {
-            obj.busy += units;
-            obj.st.inService.update(obj.busy, this.now);
-            obj.st.waitingTime.record(0);
-            this.emit('seize', obj, token.entity);
+          const res = this.resourceFor(obj, this.text(step.resource, obj));
+          obj.lastResource = res;
+          const units = step.units === undefined ? 1 : this.evalNum(step.units, obj, ent);
+          const disc = (this.text(step.discipline, obj) ?? 'FIFO') as QueueDiscipline;
+          const attr = this.text(step.attribute, obj);
+          const q = this.queueFor(obj, disc, attr);
+          res.queues.add(q);
+          q.entries++;
+          if (q.items.length === 0 && res.busy + units <= res.capacity) {
+            res.busy += units;
+            res.busyTW.update(res.busy, this.now);
+            q.wait.record(0);
+            this.emit('seize', obj, ent);
             break;
           }
-          obj.queue.push({ token, units, since: this.now });
-          obj.st.queueLength.update(obj.queue.length, this.now);
-          this.emit('queue', obj, token.entity);
+          const keyV = attr && ent ? ent.states[attr] : 0;
+          this.enqueue(q, { token, units, since: this.now, key: typeof keyV === 'number' ? keyV : 0, resource: res });
+          this.emit('queue', obj, ent);
           return;
         }
         case 'release': {
-          const units = step.units === undefined ? 1 : this.eval(step.units, obj);
-          obj.busy = Math.max(0, obj.busy - units);
-          this.emit('release', obj, token.entity);
-          while (obj.queue.length > 0 && obj.busy + obj.queue[0].units <= obj.capacity) {
-            const w = obj.queue.shift()!;
-            obj.busy += w.units;
-            obj.st.waitingTime.record(this.now - w.since);
-            this.emit('seize', obj, w.token.entity);
-            this.resume(w.token);
-          }
-          obj.st.queueLength.update(obj.queue.length, this.now);
-          obj.st.inService.update(obj.busy, this.now);
+          const res = this.resourceFor(obj, this.text(step.resource, obj));
+          const units = step.units === undefined ? 1 : this.evalNum(step.units, obj, ent);
+          res.busy = Math.max(0, res.busy - units);
+          res.busyTW.update(res.busy, this.now);
+          this.emit('release', obj, ent);
+          this.allocate(res);
           break;
         }
         case 'transfer': {
-          if (!token.entity) throw new Error(`${obj.id}: transfer sem entidade`);
-          const link = this.pickLink(obj);
-          const target = this.objects.get(link.to)!;
-          const travel = link.travelTime === undefined ? 0 : Math.max(0, this.eval(link.travelTime, obj));
-          obj.st.exited++;
-          this.trace?.({ time: this.now, kind: 'leave', object: obj.id, entity: token.entity.id, to: target.id, arrive: this.now + travel });
-          const arrive = () => {
-            token.obj = target;
-            token.frames = [{ steps: target.type.processes.OnEntered ?? [], i: 0 }];
-            target.st.entered++;
-            this.emit('enter', target, token.entity);
-          };
-          if (travel > 0) {
-            this.calendar.schedule(this.now + travel, () => {
-              arrive();
-              this.execute(token);
-            });
-            token.frames = [];
-            return;
+          if (this.transfer(token, this.text(step.port, obj) ?? 'out')) break;
+          return;
+        }
+        case 'route': {
+          const mode = this.text(step.mode, obj) ?? 'Probabilidade';
+          const branches = (obj.props[step.branches.prop] as Branch[] | undefined) ?? [];
+          let port = 'Senao';
+          if (mode === 'Condicao') {
+            for (const b of branches) {
+              const v = this.evalValue(b.value, obj, ent);
+              if (typeof v === 'string' ? v.length > 0 : v !== 0) {
+                port = b.name;
+                break;
+              }
+            }
+          } else {
+            const u = obj.rng.next();
+            let acc = 0;
+            for (const b of branches) {
+              acc += this.evalNum(b.value, obj, ent);
+              if (u < acc) {
+                port = b.name;
+                break;
+              }
+            }
           }
-          arrive();
+          if (this.transfer(token, port)) break;
+          return;
+        }
+        case 'assignList': {
+          const list = (obj.props[step.from.prop] as Assignment[] | undefined) ?? [];
+          for (const a of list) {
+            const v = this.evalValue(a.value, obj, ent);
+            if (a.target in this.vars) this.vars[a.target] = v;
+            else if (ent) ent.states[a.target] = v;
+            else this.vars[a.target] = v;
+          }
+          break;
+        }
+        case 'record': {
+          const name = this.text(step.name, obj) || obj.id;
+          const kind = this.text(step.kind, obj) ?? 'Intervalo';
+          let s = this.records.get(name);
+          if (!s) this.records.set(name, (s = { tally: new Tally(), count: 0 }));
+          if (kind === 'Contagem') s.count++;
+          else if (kind === 'EntrePassagens') {
+            if (s.last !== undefined) s.tally.record(this.now - s.last);
+            s.last = this.now;
+          } else if (kind === 'Expressao') {
+            s.tally.record(this.evalNum(step.value, obj, ent));
+          } else {
+            const since = this.text(step.since, obj) || 'createTime';
+            const ref = since === 'createTime' ? ent?.createdAt : this.evalNum(since, obj, ent);
+            if (ref !== undefined) s.tally.record(this.now - ref);
+          }
           break;
         }
         case 'destroy': {
-          const e = token.entity;
-          if (e) {
-            const tis = this.now - e.createdAt;
+          if (ent) {
+            const tis = this.now - ent.createdAt;
             obj.st.timeInSystem.record(tis);
             this.systemTime.record(tis);
             this.wip.add(-1, this.now);
+            const ts = this.typeStat(ent.type);
+            ts.out++;
+            ts.time.record(tis);
+            ts.wip.add(-1, this.now);
           }
           obj.st.destroyed++;
-          this.emit('destroy', obj, e);
+          this.emit('destroy', obj, ent);
           token.frames = [];
           return;
         }
         case 'create': {
-          const entity: Entity = { id: this.nextEntityId++, createdAt: this.now, states: {} };
+          const type = this.text(step.entityType, obj) || DEFAULT_ENTITY_TYPE;
+          const entity: Entity = { id: this.nextEntityId++, createdAt: this.now, type, states: { ...(this.model.attributes ?? {}) } };
           obj.st.created++;
           this.wip.add(1, this.now);
+          const ts = this.typeStat(type);
+          ts.created++;
+          ts.wip.add(1, this.now);
           this.emit('create', obj, entity);
           this.execute({ entity, obj, frames: [{ steps: step.steps, i: 0 }] });
-          this.currentEntity = token.entity;
           break;
         }
         case 'repeat': {
-          const n = step.count === undefined ? Infinity : this.eval(step.count, obj);
+          const n = step.count === undefined ? Infinity : this.evalNum(step.count, obj, ent);
           if (n >= 1) token.frames.push({ steps: step.steps, i: 0, remaining: Math.floor(n) });
           break;
         }
         case 'assign': {
-          const v = this.eval(step.value, obj);
+          const v = this.evalValue(step.value, obj, ent);
           if (step.entityState) {
-            if (token.entity) token.entity.states[step.entityState] = v;
-          } else if (step.state) obj.states[step.state] = v;
+            if (ent) ent.states[step.entityState] = v;
+          } else if (step.state) obj.states[step.state] = typeof v === 'number' ? v : Number(v);
           break;
         }
         case 'decide': {
           let yes: boolean;
           if (step.condition) {
-            const a = this.eval(step.condition.left, obj);
-            const b = this.eval(step.condition.right, obj);
+            const a = this.evalValue(step.condition.left, obj, ent);
+            const b = this.evalValue(step.condition.right, obj, ent);
             switch (step.condition.op) {
               case '<': yes = a < b; break;
               case '<=': yes = a <= b; break;
@@ -456,7 +775,7 @@ export class Simulation {
               default: throw new Error(`${obj.id}: comparação desconhecida ${String(step.condition.op)}`);
             }
           } else {
-            const p = step.probability === undefined ? 0.5 : this.eval(step.probability, obj);
+            const p = step.probability === undefined ? 0.5 : this.evalNum(step.probability, obj, ent);
             yes = obj.rng.next() < p;
           }
           const branch = yes ? step.then : step.else;
@@ -464,15 +783,16 @@ export class Simulation {
           break;
         }
         case 'execute': {
-          const proc = obj.type.processes[step.process];
-          if (!proc) throw new Error(`${obj.id}: processo inexistente ${step.process}`);
+          const name = this.text(step.process, obj) ?? '';
+          const proc = obj.type.processes[name];
+          if (!proc) throw new Error(`${obj.id}: processo inexistente ${name}`);
           token.frames.push({ steps: proc, i: 0 });
           break;
         }
         case 'tally': {
           let t = obj.st.custom.get(step.name);
           if (!t) obj.st.custom.set(step.name, (t = new Tally()));
-          t.record(this.eval(step.value, obj));
+          t.record(this.evalNum(step.value, obj, ent));
           break;
         }
         default:
@@ -481,15 +801,44 @@ export class Simulation {
     }
   }
 
-  private pickLink(obj: ObjRuntime): Link {
-    if (obj.links.length === 0) throw new Error(`${obj.id}: não tem ligação de saída`);
-    if (obj.links.length === 1) return obj.links[0];
-    let u = obj.rng.next() * obj.totalWeight;
-    for (const l of obj.links) {
+  /** Envia a entidade pela saída indicada. Devolve true se o token continua já (sem deslocação). */
+  private transfer(token: Token, port: string): boolean {
+    const obj = token.obj;
+    if (!token.entity) throw new Error(`${obj.id}: transfer sem entidade`);
+    const link = this.pickLink(obj, port);
+    const target = this.objects.get(link.to)!;
+    const travel = link.travelTime === undefined ? 0 : Math.max(0, this.evalNum(link.travelTime, obj, token.entity));
+    obj.st.exited++;
+    this.trace?.({ time: this.now, kind: 'leave', object: obj.id, entity: token.entity.id, to: target.id, arrive: this.now + travel });
+    const arrive = () => {
+      token.obj = target;
+      token.frames = [{ steps: target.type.processes.OnEntered ?? [], i: 0 }];
+      target.st.entered++;
+      this.emit('enter', target, token.entity);
+    };
+    if (travel > 0) {
+      this.calendar.schedule(this.now + travel, () => {
+        arrive();
+        this.execute(token);
+      });
+      token.frames = [];
+      return false;
+    }
+    arrive();
+    return true;
+  }
+
+  private pickLink(obj: ObjRuntime, port: string): Link {
+    const links = obj.links.filter((l) => (l.fromPort ?? 'out') === port);
+    if (links.length === 0) throw new Error(`${obj.id}: a saída ${port === 'out' ? '' : `"${port}" `}não tem ligação`);
+    if (links.length === 1) return links[0];
+    const total = links.reduce((s, l) => s + (l.weight ?? 1), 0);
+    let u = obj.rng.next() * total;
+    for (const l of links) {
       u -= l.weight ?? 1;
       if (u <= 0) return l;
     }
-    return obj.links[obj.links.length - 1];
+    return links[links.length - 1];
   }
 }
 
