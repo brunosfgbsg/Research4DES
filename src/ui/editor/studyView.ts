@@ -2,15 +2,18 @@
  * Vista Cenários: definição do problema, desenho em hipercubo latino e simulação dos cenários.
  */
 import type { EditorStore } from '../../app/editorStore';
-import { runStudyInWorker } from '../../app/runner';
+import { runSequentialInWorker, runStudyInWorker } from '../../app/runner';
 import {
   BASE_LIBRARY,
   defaultStudy,
   makeDesign,
+  objectiveSurface,
   runReplication,
   validateModel,
   validateStudy,
   type Design,
+  type IterationInfo,
+  type SequentialResult,
   type Model,
   type Point,
   type StudyDef,
@@ -46,6 +49,9 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
   let result: StudyResult | null = null;
   let running: { cancel: () => void } | null = null;
   let axes = { x: '', y: '' };
+  let seq: SequentialResult | null = null;
+  let iters: IterationInfo[] = [];
+  let initialCount = 0;
 
   const study = (): StudyDef => clone(store.model.study ?? defaultStudy(store.model));
   const save = (fn: (s: StudyDef) => string | void) => {
@@ -58,6 +64,8 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
     if (err) onMessage(err, true);
     design = null;
     result = null;
+    seq = null;
+    iters = [];
     render();
   };
 
@@ -140,6 +148,19 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
           ${running ? '<button type="button" class="btn" data-s="stop">Interromper</button>' : ''}<span class="status study-status"></span></div>
         <div class="result-out"></div>
       </section>
+
+      <section class="study-card wide">
+        <h3>4. Ciclo sequencial: kriging estocástico e melhoria esperada</h3>
+        <p class="muted small">Ajusta uma superfície (kriging estocástico) aos cenários já simulados, escolhe onde a melhoria esperada é maior (com a probabilidade de cumprir as restrições), simula e repete. Pára quando a melhoria esperada fica abaixo da tolerância em duas iterações seguidas ou se chega ao máximo de cenários. Não é preciso escolher pontos.</p>
+        <div class="param-grid">
+          <label><span>Cenários por iteração</span><input data-q="batch" value="${s.sequential?.batch ?? 1}" inputmode="numeric"></label>
+          <label><span>Máximo de cenários</span><input data-q="maxScenarios" value="${s.sequential?.maxScenarios ?? (s.points ?? 10 * Math.max(1, k)) + 10 * Math.max(1, k)}" inputmode="numeric"></label>
+          <label><span>Tolerância (%)</span><input data-q="tolerance" value="${(s.sequential?.tolerance ?? 0.001) * 100}" inputmode="decimal"></label>
+        </div>
+        <div class="row-line"><button type="button" class="btn primary" data-s="seq" ${!result || running ? 'disabled' : ''}>Iniciar ciclo</button>
+          <span class="status seq-status">${result ? '' : 'Simule primeiro o desenho inicial (passo 3).'}</span></div>
+        <div class="seq-out"></div>
+      </section>
       </div>`;
 
     bindDefinition();
@@ -151,7 +172,23 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
       render();
     });
     el.querySelector('[data-s=run]')!.addEventListener('click', () => void simulate(s));
-    el.querySelector('[data-s=stop]')?.addEventListener('click', () => running?.cancel());
+    el.querySelectorAll('[data-s=stop]').forEach((b) => b.addEventListener('click', () => running?.cancel()));
+    el.querySelector('[data-s=seq]')!.addEventListener('click', () => void sequential(s));
+    el.querySelectorAll<HTMLInputElement>('[data-q]').forEach((inp) =>
+      inp.addEventListener('change', () => {
+        const keep = { result, design, seq, iters, initialCount };
+        save((st) => {
+          const v = Number(inp.value.replace(',', '.'));
+          if (!Number.isFinite(v) || v <= 0) return 'Valor inválido.';
+          const q = (st.sequential ??= {});
+          if (inp.dataset.q === 'tolerance') q.tolerance = v / 100;
+          else q[inp.dataset.q as 'batch' | 'maxScenarios'] = Math.round(v);
+        });
+        ({ result, design, seq, iters, initialCount } = keep);
+        render();
+      }),
+    );
+    if (iters.length) renderSeq(s);
   }
 
   function bindDefinition(): void {
@@ -278,6 +315,9 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
     status()!.textContent = 'A simular…';
     try {
       result = await job.promise;
+      initialCount = result.scenarios.length;
+      seq = null;
+      iters = [];
       running = null;
       render();
       status()!.className = 'status ok study-status';
@@ -288,6 +328,94 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
       status()!.className = 'status error study-status';
       status()!.textContent = (e as Error).message;
     }
+  }
+
+  async function sequential(s: StudyDef): Promise<void> {
+    if (!result || running) return;
+    const st = () => el.querySelector<HTMLElement>('.seq-status');
+    const base = seq ? seq.scenarios : result.scenarios.slice(0, initialCount || result.scenarios.length);
+    if (!seq) iters = [];
+    const opts = {
+      batch: s.sequential?.batch ?? 1,
+      maxScenarios: s.sequential?.maxScenarios ?? (s.points ?? 10 * s.factors.length) + 10 * s.factors.length,
+      tolerance: s.sequential?.tolerance ?? 0.001,
+    };
+    const job = runSequentialInWorker(clone(store.model), s, base, opts, (_d, _t, info) => {
+      if (!info) return;
+      iters.push(info);
+      renderSeq(s);
+      const x = st();
+      if (x) x.textContent = `Iteração ${info.iteration}: ${info.scenarios + info.added.length} cenários…`;
+    });
+    running = job;
+    render();
+    st()!.innerHTML = 'A ajustar o kriging… <button type="button" class="btn" data-s="stop2">Interromper</button>';
+    st()!.querySelector('[data-s=stop2]')!.addEventListener('click', () => job.cancel());
+    try {
+      seq = await job.promise;
+      iters = seq.iterations;
+      result = seq;
+      running = null;
+      render();
+      st()!.className = 'status ok seq-status';
+      st()!.textContent = `${seq.stopReason} ${seq.scenarios.length} cenários no total, ${(seq.elapsedMs / 1000).toFixed(1)} s.`;
+    } catch (e) {
+      running = null;
+      render();
+      st()!.className = 'status error seq-status';
+      st()!.textContent = (e as Error).message;
+    }
+  }
+
+  function renderSeq(s: StudyDef): void {
+    const out = el.querySelector<HTMLElement>('.seq-out');
+    if (!out) return;
+    const sign = s.objective.sense === 'min' ? 1 : -1;
+    let surface = '';
+    if (seq?.fit && seq.scenarios.length >= 2) {
+      const k = objectiveSurface(s, seq.scenarios, seq.fit);
+      const names = s.factors.map((f) => f.param);
+      if (!names.includes(axes.x)) axes.x = names[0];
+      const fx = s.factors.find((f) => f.param === axes.x)!;
+      const bestP = seq.best >= 0 ? seq.scenarios[seq.best].point : seq.scenarios[0].point;
+      const grid = Array.from({ length: 61 }, (_, i) => fx.min + (i / 60) * (fx.max - fx.min));
+      const pred = grid.map((v) => {
+        const u = s.factors.map((f) => ((f.param === fx.param ? v : bestP[f.param]) - f.min) / (f.max - f.min));
+        const p = k.predict(u);
+        return { x: v, m: sign * p.mean, h: 1.96 * Math.sqrt(p.mse) };
+      });
+      const pts = seq.scenarios.map((sc, i) => ({ x: sc.point[fx.param], y: sc.summary.mean, h: sc.summary.halfWidth, best: i === seq!.best, seqPt: i >= initialCount }));
+      const W = 560, H = 290, P = { l: 52, r: 12, t: 12, b: 36 };
+      const ys = [...pred.flatMap((p) => [p.m - p.h, p.m + p.h]), ...pts.flatMap((p) => [p.y - p.h, p.y + p.h])];
+      const y0 = Math.min(...ys), y1 = Math.max(...ys);
+      const X = (v: number) => P.l + ((v - fx.min) / (fx.max - fx.min || 1)) * (W - P.l - P.r);
+      const Y = (v: number) => H - P.b - ((v - y0) / (y1 - y0 || 1)) * (H - P.t - P.b);
+      const tk = [0, 0.25, 0.5, 0.75, 1];
+      const band = `M${pred.map((p) => `${X(p.x)},${Y(p.m + p.h)}`).join('L')}L${[...pred].reverse().map((p) => `${X(p.x)},${Y(p.m - p.h)}`).join('L')}Z`;
+      surface = `
+        <h4>Superfície estimada ${names.length > 1 ? `(corte pelo melhor cenário, com os outros parâmetros fixos)` : ''}</h4>
+        ${names.length > 1 ? `<div class="row-line small">Parâmetro no eixo: <select data-ax2>${names.map((n) => `<option ${n === axes.x ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>` : ''}
+        <div class="chart-legend"><span><i class="sw sw-mean"></i>Previsão do kriging ± 95%</span><span><i class="sw sw-welch"></i>Cenários do ciclo</span><span><i class="sw sw-rep"></i>Desenho inicial</span></div>
+        <svg class="chart scatter" viewBox="0 0 ${W} ${H}">
+          <g class="grid">${tk.map((t) => `<line x1="${P.l}" x2="${W - P.r}" y1="${Y(y0 + t * (y1 - y0))}" y2="${Y(y0 + t * (y1 - y0))}"/>`).join('')}</g>
+          <g class="axis">${tk.map((t) => `<text x="${P.l - 6}" y="${Y(y0 + t * (y1 - y0)) + 4}" text-anchor="end">${fmtNum(y0 + t * (y1 - y0), 2)}</text>`).join('')}
+            ${tk.map((t) => `<text x="${X(fx.min + t * (fx.max - fx.min))}" y="${H - 20}" text-anchor="middle">${fmtNum(fx.min + t * (fx.max - fx.min), 2)}</text>`).join('')}
+            <text x="${(W + P.l) / 2}" y="${H - 4}" text-anchor="middle">${esc(fx.param)}</text></g>
+          <path class="band" d="${band}"/>
+          <path class="mean" d="M${pred.map((p) => `${X(p.x)},${Y(p.m)}`).join('L')}"/>
+          ${pts.map((p) => `<line class="ci" x1="${X(p.x)}" x2="${X(p.x)}" y1="${Y(p.y - p.h)}" y2="${Y(p.y + p.h)}"/>`).join('')}
+          ${pts.map((p) => `<circle class="pt${p.seqPt ? ' seq' : ' init'}${p.best ? ' best' : ''}" cx="${X(p.x)}" cy="${Y(p.y)}" r="${p.best ? 6 : 4.5}"><title>${esc(fx.param)} = ${fmtNum(p.x, 3)}: ${fmtNum(p.y, 3)}</title></circle>`).join('')}
+        </svg>`;
+    }
+    out.innerHTML = `
+      ${iters.length ? `<table class="results compact"><thead><tr><th>Iteração</th><th>Cenários</th><th>Maior melhoria esperada</th><th>Melhor previsto</th><th>Novos cenários</th></tr></thead><tbody>
+        ${iters.map((i) => `<tr><td>${i.iteration}</td><td class="num">${i.scenarios}</td><td class="num">${fmtNum(i.maxEI, 4)}</td><td class="num">${fmtNum(i.best, 3)}</td><td class="small">${i.added.map((p) => esc(ptLabel(s, p))).join('<br>') || '—'}</td></tr>`).join('')}
+      </tbody></table>` : ''}
+      ${surface}`;
+    out.querySelector<HTMLSelectElement>('[data-ax2]')?.addEventListener('change', (e) => {
+      axes.x = (e.target as HTMLSelectElement).value;
+      renderSeq(s);
+    });
   }
 
   function renderResult(s: StudyDef, r: StudyResult): void {
@@ -303,14 +431,14 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
     const best = r.best >= 0 ? r.scenarios[r.best] : null;
     out.innerHTML = `
       ${best ? `<p class="best-line">Melhor cenário simulado: <strong>${esc(ptLabel(s, best.point))}</strong>, objetivo ${fmtNum(best.summary.mean, 3)} ± ${fmtNum(best.summary.halfWidth, 3)}.</p>` : '<p class="status error">Nenhum cenário cumpre as restrições.</p>'}
-      <p class="muted small">É o melhor entre os cenários do desenho, não necessariamente o ótimo. Os passos seguintes (metamodelo kriging e seleção do melhor com garantia estatística) vêm nas próximas versões.</p>
+      <p class="muted small">${seq ? 'É o melhor cenário simulado (desenho inicial e ciclo sequencial).' : 'É o melhor entre os cenários do desenho, não necessariamente o ótimo. O ciclo sequencial (passo 4) procura melhor.'} A seleção do melhor com garantia estatística vem na próxima versão.</p>
       <div class="row-line small">Objetivo em função de <select data-ax="x">${names.map((n) => `<option ${n === axes.x ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
       ${scatter(r.scenarios.map((sc, i) => ({ x: sc.point[axes.x], y: sc.summary.mean, hw: sc.summary.halfWidth, best: i === r.best, tip: `Cenário ${i + 1}: ${ptLabel(s, sc.point)}\nObjetivo ${fmtNum(sc.summary.mean, 3)} ± ${fmtNum(sc.summary.halfWidth, 3)}${sc.feasible ? '' : ' (não admissível)'}` })), axes.x, 'objetivo')}
       <table class="results compact study-results"><thead><tr><th>#</th>${names.map((n) => `<th>${esc(n)}</th>`).join('')}<th>Objetivo</th><th>± IC 95%</th>${consStats.map((c) => `<th>${esc(c)}</th>`).join('')}<th>Admissível</th></tr></thead>
       <tbody>${order
         .map((i) => {
           const sc = r.scenarios[i];
-          return `<tr class="${i === r.best ? 'best' : ''}"><td>${i + 1}</td>${s.factors.map((f) => `<td class="num">${fmtNum(sc.point[f.param], f.integer ? 0 : 3)}</td>`).join('')}
+          return `<tr class="${i === r.best ? 'best' : ''}"><td>${i + 1}${initialCount && i >= initialCount ? ' <span class="badge-seq">ciclo</span>' : ''}</td>${s.factors.map((f) => `<td class="num">${fmtNum(sc.point[f.param], f.integer ? 0 : 3)}</td>`).join('')}
           <td class="num">${fmtNum(sc.summary.mean, 3)}</td><td class="num">${fmtNum(sc.summary.halfWidth, 3)}</td>
           ${consStats.map((c) => `<td class="num">${fmtNum(sc.stats[c]?.mean ?? NaN, 3)}</td>`).join('')}<td>${sc.feasible ? 'sim' : 'não'}</td></tr>`;
         })

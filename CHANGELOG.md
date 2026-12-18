@@ -3,6 +3,15 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.1.0 · 2026-12-18
+
+Segunda etapa da abordagem integrada: metamodelo e escolha sequencial dos cenários.
+
+- Kriging estocástico (Ankenman, Nelson e Staum): superfície do objetivo com tendência constante, correlação gaussiana nas entradas escaladas e o ruído de cada cenário (variância da média das réplicas); β0, τ² e θ por máxima verosimilhança (Nelder–Mead com vários arranques).
+- Melhoria esperada sobre o melhor cenário previsto, multiplicada pela probabilidade de cumprir cada restrição (um kriging por estatística restringida).
+- Novo passo 4 na vista Cenários, "Ciclo sequencial": ajusta, escolhe o(s) cenário(s) com maior melhoria esperada (todas as combinações se os parâmetros forem inteiros e poucos, senão pontos candidatos), simula e repete, num Web Worker que pode ser interrompido. Pára quando a melhoria esperada fica abaixo da tolerância em duas iterações seguidas ou ao chegar ao máximo de cenários. O utilizador não escolhe pontos.
+- Acompanhamento: tabela das iterações (maior melhoria esperada, melhor previsto, cenários novos), superfície estimada com banda de 95% e os cenários do desenho e do ciclo; os cenários do ciclo ficam marcados na tabela de resultados.
+
 ## v0.0.9 · 2026-12-18
 
 Primeira etapa da abordagem integrada de cenários: definição do problema e desenho inicial.

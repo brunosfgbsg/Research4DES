@@ -10,3 +10,5 @@ export * from './statistics';
 export * from './examples';
 export * from './expressions';
 export * from './scenarios';
+export * from './kriging';
+export * from './sequential';

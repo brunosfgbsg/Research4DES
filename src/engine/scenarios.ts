@@ -38,6 +38,8 @@ export interface StudyDef {
   length?: number;
   warmup?: number;
   seed?: number;
+  /** Ciclo sequencial: cenários por iteração, máximo de cenários e tolerância relativa da melhoria esperada. */
+  sequential?: { batch?: number; maxScenarios?: number; tolerance?: number };
 }
 
 export type Point = Record<string, number>;
@@ -206,33 +208,44 @@ export function objectiveValue(terms: ObjectiveTerm[], rep: Record<string, numbe
  */
 export function runStudy(model: Model, s: StudyDef, points: Point[], onProgress?: (done: number, total: number) => void): StudyResult {
   const t0 = Date.now();
-  const base: Record<string, number> = {};
-  for (const [k, p] of Object.entries(model.parameters ?? {})) base[k] = p.default;
-  const used = [...new Set([...s.objective.terms.filter((t) => t.kind === 'stat').map((t) => t.name), ...(s.constraints ?? []).map((c) => c.stat)])];
   const scenarios = points.map((point, i) => {
-    const params = { ...base, ...point };
-    const cfg: ExperimentConfig = {
-      length: s.length ?? 10000,
-      warmup: s.warmup ?? 0,
-      replications: s.replications ?? 10,
-      seed: s.seed ?? 1,
-      params: point,
-    };
-    const r = runExperiment(model, cfg);
-    const objective = r.replications.map((rep) => objectiveValue(s.objective.terms, rep, params));
-    const stats: Record<string, Summary> = {};
-    for (const k of used) if (r.summary[k]) stats[k] = r.summary[k];
-    const feasible = (s.constraints ?? []).every((c) => {
-      const m = stats[c.stat]?.mean;
-      return m !== undefined && (c.op === '<=' ? m <= c.value : m >= c.value);
-    });
+    const r = simulateScenario(model, s, point);
     onProgress?.(i + 1, points.length);
-    return { point, objective, summary: summarize(objective), stats, feasible };
+    return r;
   });
+  return { scenarios, best: bestIndex(s, scenarios), elapsedMs: Date.now() - t0 };
+}
+
+/** Simula um cenário (réplicas com as sementes do estudo). */
+export function simulateScenario(model: Model, s: StudyDef, point: Point): ScenarioResult {
+  const params: Record<string, number> = {};
+  for (const [k, p] of Object.entries(model.parameters ?? {})) params[k] = p.default;
+  Object.assign(params, point);
+  const used = [...new Set([...s.objective.terms.filter((t) => t.kind === 'stat').map((t) => t.name), ...(s.constraints ?? []).map((c) => c.stat)])];
+  const cfg: ExperimentConfig = {
+    length: s.length ?? 10000,
+    warmup: s.warmup ?? 0,
+    replications: s.replications ?? 10,
+    seed: s.seed ?? 1,
+    params: point,
+  };
+  const r = runExperiment(model, cfg);
+  const objective = r.replications.map((rep) => objectiveValue(s.objective.terms, rep, params));
+  const stats: Record<string, Summary> = {};
+  for (const k of used) if (r.summary[k]) stats[k] = r.summary[k];
+  const feasible = (s.constraints ?? []).every((c) => {
+    const m = stats[c.stat]?.mean;
+    return m !== undefined && (c.op === '<=' ? m <= c.value : m >= c.value);
+  });
+  return { point, objective, summary: summarize(objective), stats, feasible };
+}
+
+/** Índice do melhor cenário admissível pela média do objetivo (-1 se nenhum). */
+export function bestIndex(s: StudyDef, scenarios: ScenarioResult[]): number {
   const sign = s.objective.sense === 'min' ? 1 : -1;
   let best = -1;
   scenarios.forEach((sc, i) => {
     if (sc.feasible && (best < 0 || sign * sc.summary.mean < sign * scenarios[best].summary.mean)) best = i;
   });
-  return { scenarios, best, elapsedMs: Date.now() - t0 };
+  return best;
 }

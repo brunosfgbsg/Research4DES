@@ -1,14 +1,14 @@
-import type { ExperimentConfig, ExperimentResult, Model, Point, StudyDef, StudyResult } from '../engine';
+import type { ExperimentConfig, ExperimentResult, IterationInfo, Model, Point, ScenarioResult, SequentialOptions, SequentialResult, StudyDef, StudyResult } from '../engine';
 import type { WorkerRequest, WorkerResponse } from './engineWorker';
 
-function inWorker<T>(req: WorkerRequest, onProgress: (done: number, total: number) => void): { promise: Promise<T>; cancel: () => void } {
+function inWorker<T>(req: WorkerRequest, onProgress: (done: number, total: number, info?: IterationInfo) => void): { promise: Promise<T>; cancel: () => void } {
   const worker = new Worker(new URL('./engineWorker.ts', import.meta.url), { type: 'module' });
   let rejectFn: (e: Error) => void = () => {};
   const promise = new Promise<T>((resolve, reject) => {
     rejectFn = reject;
     worker.onmessage = (e: MessageEvent<WorkerResponse>) => {
       const m = e.data;
-      if (m.type === 'progress') onProgress(m.done, m.total);
+      if (m.type === 'progress') onProgress(m.done, m.total, m.info);
       else {
         worker.terminate();
         if (m.type === 'done') resolve(m.result as T);
@@ -38,4 +38,15 @@ export function runInWorker(model: Model, config: ExperimentConfig, onProgress: 
 /** Simula os cenários de um estudo num Web Worker (pode ser interrompido). */
 export function runStudyInWorker(model: Model, study: StudyDef, points: Point[], onProgress: (done: number, total: number) => void) {
   return inWorker<StudyResult>({ kind: 'study', model, study, points }, onProgress);
+}
+
+/** Ciclo sequencial (kriging + melhoria esperada) num Web Worker. */
+export function runSequentialInWorker(
+  model: Model,
+  study: StudyDef,
+  initial: ScenarioResult[],
+  options: SequentialOptions,
+  onIteration: (done: number, total: number, info?: IterationInfo) => void,
+) {
+  return inWorker<SequentialResult>({ kind: 'sequential', model, study, initial, options }, onIteration);
 }
