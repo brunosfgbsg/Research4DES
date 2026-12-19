@@ -60,14 +60,14 @@ export function openHelp(): void {
         <p>Também: <code>TNOW</code> (tempo atual), <code>createTime</code>, <code>entityType</code>, parâmetros, variáveis e atributos pelo nome; operadores + − * / ^ %, comparações == &lt;&gt; &lt; &lt;= &gt; &gt;=, and, or, not. As filas chamam-se <code>Fila_&lt;bloco&gt;</code> (no Sincronizar, <code>Fila_&lt;bloco&gt;_1</code>, <code>_2</code>…).</p>
         <table class="results compact"><tbody>${funcs}</tbody></table>
       </details>
-      <details><summary>${tr('Experiências e Cenários', 'Experiments and Scenarios')}</summary>
+      <details><summary>${tr('Experiências e Otimização', 'Experiments and Optimization')}</summary>
         <p>${tr(
           '<strong>Experiências</strong> é a forma tradicional: escolha os parâmetros a variar, escreva os cenários e simule-os todos com as mesmas sementes. Depois compare-os (t emparelhado com Bonferroni), veja os gráficos com os intervalos de confiança e decida por soma ponderada ou por AHP.',
           '<strong>Experiments</strong> is the traditional way: choose the parameters to vary, write the scenarios and simulate them all with the same seeds. Then compare them (paired t with Bonferroni), look at the charts with the confidence intervals and decide by weighted sum or by AHP.',
         )}</p>
         <p>${tr(
-          '<strong>Cenários</strong> é a abordagem integrada: define o problema (parâmetros, objetivo e restrições) e o desenho inicial, e a app gera os cenários (hipercubo latino), procura os melhores com kriging estocástico e melhoria esperada e escolhe o melhor com garantia estatística (KN ou OCBA). O botão Analisar tudo faz tudo seguido.',
-          '<strong>Scenarios</strong> is the integrated approach: you define the problem (parameters, objective and constraints) and the initial design, and the app generates the scenarios (Latin hypercube), searches for the best with stochastic kriging and expected improvement and picks the best with a statistical guarantee (KN or OCBA). The Analyse everything button does it all in one go.',
+          '<strong>Otimização</strong> é a abordagem integrada: define o problema (parâmetros, objetivo e restrições) e o desenho inicial, e a app gera os cenários (hipercubo latino), procura os melhores com kriging estocástico e melhoria esperada e escolhe o melhor com garantia estatística (KN ou OCBA). O botão Analisar tudo, no passo 2, faz tudo seguido.',
+          '<strong>Optimization</strong> is the integrated approach: you define the problem (parameters, objective and constraints) and the initial design, and the app generates the scenarios (Latin hypercube), searches for the best with stochastic kriging and expected improvement and picks the best with a statistical guarantee (KN or OCBA). The Analyse everything button does it all in one go.',
         )}</p>
       </details>
       <details><summary>${tr('Números aleatórios', 'Random numbers')}</summary>

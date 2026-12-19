@@ -33,6 +33,7 @@ import {
   type ValueExpr,
 } from './model';
 import { RandomStream, seedState } from './rng';
+import { flattenModel } from './subprocess';
 import { Tally, TimeWeighted } from './statistics';
 
 export const DEFAULT_ENTITY_TYPE = 'Entidade';
@@ -229,6 +230,7 @@ export class Simulation {
     const library = opts.library ?? BASE_LIBRARY;
     const errors = validateModel(model, library);
     if (errors.length > 0) throw new Error(`Modelo inválido:\n- ${errors.join('\n- ')}`);
+    model = flattenModel(model);
     this.model = model;
     this.trace = opts.trace;
     this.seriesEvery = opts.seriesEvery && opts.seriesEvery > 0 ? opts.seriesEvery : 0;

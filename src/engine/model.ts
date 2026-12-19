@@ -14,6 +14,8 @@
 import type { DistSpec } from './distributions';
 import { references } from './expressions';
 
+import { flattenModel, subprocessErrors } from './subprocess';
+
 export const MODEL_FORMAT = 'research4des-model';
 export const MODEL_FORMAT_VERSION = 1;
 
@@ -177,7 +179,7 @@ export interface ObjectTypeDef {
   /** Apresentação no editor. */
   label?: string;
   icon?: string;
-  group?: 'fluxo' | 'objetos';
+  group?: 'fluxo' | 'objetos' | 'interno';
   shape?: 'box' | 'diamond';
   /** Saídas com nome. Sem isto, um tipo com transfer tem uma saída. "prop" junta os nomes dos ramos de uma propriedade. */
   outputs?: OutputsSpec;
@@ -211,6 +213,8 @@ export interface ObjectInstance {
   position?: { x: number; y: number; z?: number };
   /** Aspeto na vista 3D; o motor ignora. */
   visual?: VisualSpec;
+  /** Fluxo interno, nos blocos Subprocesso (ver subprocess.ts). */
+  sub?: { objects: ObjectInstance[]; links: Link[] };
 }
 
 export interface VisualSpec {
@@ -269,7 +273,7 @@ export interface ResolvedType {
   label?: string;
   description?: string;
   icon?: string;
-  group?: 'fluxo' | 'objetos';
+  group?: 'fluxo' | 'objetos' | 'interno';
   shape?: 'box' | 'diamond';
   outputs?: ObjectTypeDef['outputs'];
   inputs?: ObjectTypeDef['inputs'];
@@ -328,7 +332,8 @@ export function copyType(name: string, newName: string, types: Map<string, Objec
 
 /** Verifica o modelo e devolve a lista de problemas (vazia se estiver bem). */
 export function validateModel(model: Model, library: ObjectTypeDef[]): string[] {
-  const errors: string[] = [];
+  const errors: string[] = subprocessErrors(model);
+  model = flattenModel(model);
   if (model.format !== MODEL_FORMAT) errors.push(`Formato desconhecido: ${String(model.format)}`);
   const types = typeMap(model, library);
   const ids = new Set<string>();

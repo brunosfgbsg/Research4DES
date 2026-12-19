@@ -6,6 +6,9 @@ import {
   BASE_LIBRARY,
   copyType,
   hasInput,
+  isSubBoundary,
+  newSubFlow,
+  SUB_TYPE,
   inputPorts,
   instanceProps,
   MODEL_FORMAT,
@@ -75,6 +78,7 @@ export function uniqueId(model: Model, base: string): string {
 export function addObject(model: Model, type: string, x: number, y: number): string {
   const id = uniqueId(model, type);
   const obj: Model['objects'][number] = { id, type, position: { x: Math.round(x), y: Math.round(y) } };
+  if (type === SUB_TYPE) obj.sub = newSubFlow();
   model.objects.push(obj);
   const t = getType(model, type);
   for (const [k, def] of Object.entries(t.properties)) {
@@ -137,6 +141,7 @@ export function insertOnLink(model: Model, index: number, id: string): string | 
 }
 
 export function removeObject(model: Model, id: string): void {
+  if (isSubBoundary(model.objects.find((o) => o.id === id)?.type ?? '')) return;
   model.objects = model.objects.filter((o) => o.id !== id);
   model.links = model.links.filter((l) => l.from !== id && l.to !== id);
 }

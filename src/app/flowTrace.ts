@@ -2,7 +2,7 @@
  * Verificar fluxo: corre uma replicação curta e guarda cada acontecimento com o estado das filas e
  * dos recursos nesse instante, para a reprodução passo a passo na tela (sem DOM).
  */
-import { Simulation, type Model, type TraceEvent } from '../engine';
+import { flatOrigins, flattenModel, Simulation, type Model, type TraceEvent } from '../engine';
 
 export interface FlowStep extends TraceEvent {
   /** Entidades em fila em cada bloco com fila (só os que mudaram desde o passo anterior não são guardados à parte). */
@@ -25,7 +25,9 @@ export function runFlowTrace(model: Model, opts: { until?: number; seed?: number
   const maxEntities = opts.maxEntities ?? 30;
   const maxSteps = opts.maxSteps ?? 4000;
   const steps: FlowStep[] = [];
-  const ids = model.objects.map((o) => o.id);
+  const ids = flattenModel(model).objects.map((o) => o.id);
+  const origin = flatOrigins(model);
+  const root = (id: string) => origin.get(id) ?? id;
   let created = 0;
   let truncated = false;
   let error: string | undefined;
@@ -69,7 +71,21 @@ export function runFlowTrace(model: Model, opts: { until?: number; seed?: number
   for (let i = 0; i < steps.length - 1; i++) {
     if (steps[i].kind === 'queue') steps[i].queues = { ...steps[i + 1].queues };
   }
-  return { steps, error, truncated };
+  // Os blocos de dentro de um subprocesso aparecem no bloco Subprocesso.
+  const mapped: FlowStep[] = [];
+  for (const st of steps) {
+    const object = root(st.object);
+    if (st.kind === 'leave' && st.to !== undefined && root(st.to) === object) continue;
+    const queues: Record<string, number> = {};
+    for (const [k, v] of Object.entries(st.queues)) queues[root(k)] = (queues[root(k)] ?? 0) + v;
+    const busy: Record<string, [number, number]> = {};
+    for (const [k, v] of Object.entries(st.busy)) {
+      const r = root(k);
+      busy[r] = busy[r] ? [busy[r][0] + v[0], busy[r][1] + v[1]] : v;
+    }
+    mapped.push({ ...st, object, to: st.to === undefined ? undefined : root(st.to), queues, busy });
+  }
+  return { steps: mapped, error, truncated };
 }
 
 export type EntityStatus = 'in' | 'queue' | 'move' | 'gone';

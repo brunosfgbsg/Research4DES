@@ -5,12 +5,13 @@ import { selectedIds, type EditorStore } from '../../app/editorStore';
 import { addLink, addObject, autoLink, autoLinkOut, getType, insertOnLink, moveObject, objectPorts, removeLink, removeObject } from '../../app/modelOps';
 import { loadSettings } from '../../app/settings';
 import { tr } from '../../app/i18n';
-import { BASE_LIBRARY, validateModel } from '../../engine';
+import { BASE_LIBRARY, SUB_TYPE, validateModel } from '../../engine';
+import { blockSummary } from './blockInfo';
 import type { EntityView, FlowStep } from '../../app/flowTrace';
 
 const NS = 'http://www.w3.org/2000/svg';
 export const NODE_W = 132;
-export const NODE_H = 58;
+export const NODE_H = 66;
 
 const TYPE_COLORS: Record<string, string> = {
   Source: 'var(--c-source)',
@@ -118,7 +119,34 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
   const empty = document.createElement('div');
   empty.className = 'canvas-empty';
   empty.textContent = 'Arraste blocos da paleta para aqui (com o rato ou o dedo) ou toque num bloco da paleta. Ligue-os puxando do círculo da direita de um bloco para outro bloco.';
-  wrap.append(root, empty);
+  const crumb = document.createElement('div');
+  crumb.className = 'scope-crumb';
+  crumb.hidden = true;
+  wrap.append(root, empty, crumb);
+  const drawCrumb = () => {
+    const path = store.scopePath;
+    crumb.hidden = path.length === 0;
+    if (!path.length) return;
+    crumb.replaceChildren();
+    const mk = (text: string, levels: number | null) => {
+      const b = document.createElement(levels === null ? 'span' : 'button');
+      b.textContent = text;
+      if (levels !== null) {
+        (b as HTMLButtonElement).type = 'button';
+        b.addEventListener('click', () => {
+          store.exitScope(levels);
+          requestAnimationFrame(() => fit());
+        });
+        b.addEventListener('pointerdown', (e) => e.stopPropagation());
+      }
+      return b;
+    };
+    crumb.append(mk(`◂ ${tr('Fluxo principal', 'Main flow')}`, path.length));
+    path.forEach((id, i) => {
+      crumb.append(document.createTextNode(' › '));
+      crumb.append(i === path.length - 1 ? mk(`▣ ${id}`, null) : mk(`▣ ${id}`, path.length - 1 - i));
+    });
+  };
 
   let pan = { x: 80, y: 120 };
   let zoom = 1;
@@ -164,6 +192,7 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
   const portLabel = (p: string) => (p === 'Senao' ? 'Senão' : p === 'Copias' ? 'Cópias' : p);
 
   function render(): void {
+    drawCrumb();
     const m = store.model;
     const sel = store.selection;
     const selIds = new Set(selectedIds(sel));
@@ -175,7 +204,9 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
     } catch {
       /* modelo a meio de ser editado */
     }
-    const problemsOf = (id: string) => problems.filter((p) => p.startsWith(`${id}:`) || p.startsWith(`${id} (`) || p.startsWith(`${id} `));
+    const subIds = new Set(m.objects.filter((o) => o.sub).map((o) => o.id));
+    const problemsOf = (id: string) =>
+      problems.filter((p) => p.startsWith(`${id}:`) || p.startsWith(`${id} (`) || p.startsWith(`${id} `) || (subIds.has(id) && p.startsWith(`${id}_`)));
 
     linksLayer.replaceChildren();
     const outCount = new Map<string, number>();
@@ -235,9 +266,11 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
       const geo = geos.get(o.id)!;
       let icon = '';
       let label = o.type;
+      let info = '';
       try {
         const t = getType(m, o.type);
         icon = t.icon ?? '';
+        info = blockSummary(t, o);
         label = t.label && o.type === base ? t.label : o.type === base ? o.type : `${o.type} (${base})`;
       } catch {
         /* tipo desconhecido */
@@ -249,19 +282,31 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
       if (geo.shape === 'diamond') {
         const poly = svg('polygon', { points: `0,${NODE_H / 2} ${NODE_W / 2},0 ${NODE_W},${NODE_H / 2} ${NODE_W / 2},${NODE_H}`, class: 'node-box' });
         poly.style.stroke = color;
-        const name = svg('text', { x: NODE_W / 2, y: NODE_H / 2 + 1, class: 'node-name', 'text-anchor': 'middle' });
+        const name = svg('text', { x: NODE_W / 2, y: NODE_H / 2 - 1, class: 'node-name', 'text-anchor': 'middle' });
         name.textContent = o.id;
-        const type = svg('text', { x: NODE_W / 2, y: NODE_H / 2 + 15, class: 'node-type', 'text-anchor': 'middle' });
+        const type = svg('text', { x: NODE_W / 2, y: NODE_H / 2 + 13, class: 'node-type', 'text-anchor': 'middle' });
         type.textContent = `${icon} ${label}`.trim();
         g.append(poly, name, type);
+        if (info) {
+          const inf = svg('text', { x: NODE_W / 2, y: NODE_H + 13, class: 'node-info', 'text-anchor': 'middle' });
+          inf.textContent = info;
+          g.append(inf);
+        }
       } else {
         const rect = svg('rect', { width: NODE_W, height: NODE_H, rx: 8, class: 'node-box' });
         const band = svg('rect', { width: 6, height: NODE_H, rx: 3, fill: color });
-        const name = svg('text', { x: 16, y: 25, class: 'node-name' });
+        const name = svg('text', { x: 16, y: 23, class: 'node-name' });
         name.textContent = o.id;
-        const type = svg('text', { x: 16, y: 43, class: 'node-type' });
+        const type = svg('text', { x: 16, y: 39, class: 'node-type' });
         type.textContent = `${icon} ${label}`.trim();
-        g.append(rect, band, name, type);
+        g.append(rect, band);
+        if (o.type === SUB_TYPE || o.sub) g.append(svg('rect', { x: 10, y: 4, width: NODE_W - 14, height: NODE_H - 8, rx: 5, class: 'node-sub-inner' }));
+        g.append(name, type);
+        if (info) {
+          const inf = svg('text', { x: 16, y: 56, class: 'node-info' });
+          inf.textContent = info;
+          g.append(inf);
+        }
       }
       if (geo.inputs.length > 1 || (geo.inputs[0] && geo.inputs[0] !== 'in')) {
         for (const ip of geo.inputs) {
@@ -292,6 +337,22 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
         tip.textContent = probs.join('\n');
         warn.append(t, tip);
         g.append(warn);
+      }
+      if (o.sub) {
+        const open = svg('g', { class: 'node-open', transform: `translate(${NODE_W - 16},${NODE_H - 15})` });
+        open.append(svg('circle', { r: 9 }));
+        const ot = svg('text', { y: 4, 'text-anchor': 'middle' });
+        ot.textContent = '⤢';
+        const otip = svg('title');
+        otip.textContent = tr('Abrir o subprocesso', 'Open the subprocess');
+        open.append(ot, otip);
+        open.addEventListener('pointerdown', (e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          store.enterScope(o.id);
+          requestAnimationFrame(() => fit());
+        });
+        g.append(open);
       }
       g.addEventListener('pointerdown', (e) => {
         if (isDoubleTap(`obj:${o.id}`)) {

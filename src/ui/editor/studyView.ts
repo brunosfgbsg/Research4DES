@@ -155,16 +155,12 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
           <label><span>Aquecimento</span><input data-d="warmup" value="${s.warmup ?? 1000}" inputmode="decimal"></label>
         </div>
         <p class="muted small">Regra prática: cerca de 10 cenários por parâmetro. Todos os cenários usam as mesmas sementes (números aleatórios comuns).</p>
-        <button type="button" class="btn" data-s="design" ${errs.length ? 'disabled' : ''}>Gerar desenho</button>
-        <div class="design-out"></div>
-      </section>
-
-      <section class="study-card wide auto-card">
-        <h3>Análise automática</h3>
-        <p class="muted small">Depois de definir o problema (1) e o desenho (2), faz tudo sozinha até ao resultado final: gera o desenho, simula os cenários, corre o ciclo sequencial (kriging e melhoria esperada) e escolhe o melhor com ${sm === 'OCBA' ? 'OCBA' : 'KN'}. No fim pode mudar o método de escolha (passo 5) e repetir só essa parte.</p>
-        <div class="row-line"><button type="button" class="btn primary big" data-s="auto" ${errs.length || running ? 'disabled' : ''}>▶ Analisar tudo</button>
-          <span class="status auto-status">${autoMsg}</span></div>
+        <p class="muted small">${tr('Depois deste clique tudo corre sozinho até ao resultado final: gera o desenho, simula os cenários, corre o ciclo sequencial (kriging e melhoria esperada) e escolhe o melhor com', 'After this click everything runs by itself up to the final result: it generates the design, simulates the scenarios, runs the sequential loop (kriging and expected improvement) and picks the best with')} ${sm === 'OCBA' ? 'OCBA' : 'KN'}. ${tr('No fim pode mudar o método de escolha (passo 5) e repetir só essa parte.', 'At the end you can change the selection method (step 5) and repeat only that part.')}</p>
+        <div class="row-line"><button type="button" class="btn primary big" data-s="auto" ${errs.length || running ? 'disabled' : ''}>▶ ${tr('Analisar tudo', 'Analyse everything')}</button>
+          <button type="button" class="btn" data-s="design" ${errs.length ? 'disabled' : ''}>${tr('Só gerar o desenho (passo a passo)', 'Only generate the design (step by step)')}</button></div>
+        <p class="status auto-status">${autoMsg}</p>
         ${sel ? `<p class="best-line final-line">${tr('Resultado final:', 'Final result:')} <strong>${esc(scName(selFinals[sel.best]))}</strong> (${esc(ptLabel(s, sel.systems[sel.best].point))}), ${tr('objetivo', 'objective')} ${fmtNum(sel.systems[sel.best].mean, 3)}, ${tr('escolhido por', 'chosen by')} ${sel.method}.</p>` : ''}
+        <div class="design-out"></div>
       </section>
 
       <section class="study-card wide">

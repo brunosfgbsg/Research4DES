@@ -39,7 +39,7 @@ export function mountEditor(root: HTMLElement): EditorStore {
       <button type="button" class="btn check" data-act="check">Verificar fluxo</button>
       <button type="button" class="btn primary" data-act="run">▶ ${tr('Correr', 'Run')}</button>
       <button type="button" class="btn exp" data-act="experiments">${tr('Experiências', 'Experiments')}</button>
-      <button type="button" class="btn study" data-view="study">${tr('Cenários', 'Scenarios')}</button>
+      <button type="button" class="btn study" data-view="study" title="${tr('Otimização por simulação: desenho de experiências, kriging e seleção do melhor (KN / OCBA)', 'Simulation optimization: design of experiments, kriging and selection of the best (KN / OCBA)')}">${tr('Otimização', 'Optimization')}</button>
       <button type="button" class="btn" data-act="help">? Ajuda</button>
       <span class="toast" aria-live="polite"></span>
       <span class="model-name"></span>
@@ -51,13 +51,11 @@ export function mountEditor(root: HTMLElement): EditorStore {
         <div class="view-switch" role="tablist">
           <button type="button" data-view="flow" class="active">${tr('Fluxo', 'Flow')}</button>
           <button type="button" data-view="3d">3D</button>
+          <button type="button" data-model-btn>${tr('Modelo', 'Model')}</button>
         </div>
       </div>
-      <aside class="right">
-        <div class="tabs" role="tablist">
-          <button type="button" role="tab" data-tab="props" class="active">Propriedades</button>
-          <button type="button" role="tab" data-tab="params">${tr('Modelo', 'Model')}</button>
-        </div>
+      <aside class="right" hidden>
+        <div class="panel-head"><strong data-panel-title></strong><button type="button" class="icon-btn small" data-panel-close aria-label="${tr('Fechar', 'Close')}">✕</button></div>
         <div class="tab-body" data-body="props"></div>
         <div class="tab-body" data-body="params" hidden></div>
       </aside>
@@ -81,12 +79,29 @@ export function mountEditor(root: HTMLElement): EditorStore {
   view3d.element.hidden = true;
   root.querySelector('.center')!.append(view3d.element);
   const studyView = createStudyView(store, message);
-  root.querySelector('.center')!.append(studyView.element);
-  let curView: 'flow' | '3d' | 'study' = 'flow';
+  // Otimização: janela de ecrã inteiro com ✕ para fechar
+  const studyFull = document.createElement('div');
+  studyFull.className = 'study-full';
+  studyFull.hidden = true;
+  studyFull.innerHTML = `<div class="study-head"><strong>${tr('Otimização por simulação', 'Simulation optimization')}</strong>
+    <button type="button" class="icon-btn" data-study-close aria-label="${tr('Fechar', 'Close')}" title="${tr('Fechar', 'Close')}">✕</button></div>`;
+  studyFull.append(studyView.element);
+  root.append(studyFull);
+  studyFull.querySelector('[data-study-close]')!.addEventListener('click', () => showView('flow'));
+  studyFull.addEventListener('pointerdown', (e) => e.stopPropagation());
+  /** Sai dos subprocessos: as ações sobre o modelo inteiro (correr, guardar…) usam o fluxo principal. */
+  const toRoot = () => {
+    if (store.scopePath.length) {
+      store.exitScope(store.scopePath.length);
+      requestAnimationFrame(() => canvas.fit());
+    }
+  };
+  let _view: 'flow' | '3d' | 'study' = 'flow';
   const showView = (v: 'flow' | '3d' | 'study') => {
-    // tocar outra vez em Cenários volta ao fluxo
-    if (v === 'study' && curView === 'study') v = 'flow';
-    curView = v;
+    if (v === 'study') toRoot();
+    _view = v;
+    void _view;
+    studyFull.hidden = v !== 'study';
     root.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((b) => b.classList.toggle('active', b.dataset.view === v));
     canvas.element.hidden = v !== 'flow';
     view3d.element.hidden = v !== '3d';
@@ -100,11 +115,44 @@ export function mountEditor(root: HTMLElement): EditorStore {
   root.querySelector('[data-body=params]')!.append(createModelInfo(store, message), createParametersPanel(store, message));
   const runPanel = createRunPanel(store);
 
-  const showTab = (name: string) => {
-    root.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) => b.classList.toggle('active', b.dataset.tab === name));
-    root.querySelectorAll<HTMLElement>('[data-body]').forEach((b) => (b.hidden = b.dataset.body !== name));
+  // Painel da direita: só aparece quando há um bloco ou ligação selecionado (Propriedades) ou quando
+  // se toca em "Modelo" (propriedades do modelo). Tocar numa zona vazia fecha-o.
+  const right = root.querySelector<HTMLElement>('.right')!;
+  const modelBtn = root.querySelector<HTMLButtonElement>('[data-model-btn]')!;
+  const panelTitle = root.querySelector<HTMLElement>('[data-panel-title]')!;
+  let modelOpen = false;
+  const syncPanel = () => {
+    const showProps = !!store.selection;
+    const showModel = !showProps && modelOpen;
+    right.hidden = !(showProps || showModel);
+    root.querySelectorAll<HTMLElement>('[data-body]').forEach((b) => (b.hidden = b.dataset.body !== (showProps ? 'props' : 'params')));
+    panelTitle.textContent = showProps ? tr('Propriedades', 'Properties') : tr('Modelo', 'Model');
+    modelBtn.classList.toggle('active', showModel);
   };
-  root.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((b) => b.addEventListener('click', () => showTab(b.dataset.tab!)));
+  store.subscribe(() => {
+    if (store.selection) modelOpen = false;
+    syncPanel();
+  });
+  store.onEmptyTap(() => {
+    modelOpen = false;
+    syncPanel();
+  });
+  modelBtn.addEventListener('click', () => {
+    modelOpen = !modelOpen;
+    if (modelOpen && store.selection) store.select(null);
+    else syncPanel();
+  });
+  root.querySelector('[data-panel-close]')!.addEventListener('click', () => {
+    modelOpen = false;
+    if (store.selection) store.select(null);
+    else syncPanel();
+  });
+  syncPanel();
+
+  // Zoom só nos modelos (tela do fluxo e vista 3D): na página, nas janelas e nos painéis não há zoom
+  const zoomable = (t: EventTarget | null) => t instanceof Element && !!t.closest('.canvas-wrap, .view3d');
+  document.addEventListener('wheel', (e) => { if (e.ctrlKey && !zoomable(e.target)) e.preventDefault(); }, { passive: false });
+  for (const n of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(n, (e) => e.preventDefault());
 
   // Barra de ferramentas
   const fileInput = root.querySelector<HTMLInputElement>('input[type=file]')!;
@@ -128,8 +176,9 @@ export function mountEditor(root: HTMLElement): EditorStore {
     }
   });
   btn('save').addEventListener('click', () => {
-    const name = store.model.name.replace(/[^\p{L}\p{N}_-]+/gu, '_') || 'modelo';
-    download(`${name}.r4des.json`, JSON.stringify(store.model, null, 2));
+    const full = store.fullModel;
+    const name = full.name.replace(/[^\p{L}\p{N}_-]+/gu, '_') || 'modelo';
+    download(`${name}.r4des.json`, JSON.stringify(full, null, 2));
   });
   const ex = root.querySelector<HTMLSelectElement>('[data-act=example]')!;
   ex.addEventListener('change', () => {
@@ -141,15 +190,16 @@ export function mountEditor(root: HTMLElement): EditorStore {
     if (!view3d.element.hidden) view3d.frame();
     message(`Exemplo carregado: ${m.name}`);
   });
-  btn('models').addEventListener('click', () => openModels(store, () => canvas.fit(), message));
-  btn('check').addEventListener('click', () => openFlowCheck(store, canvas, () => showView('flow')));
-  btn('experiments').addEventListener('click', () => openExperiments(store));
+  btn('models').addEventListener('click', () => (toRoot(), openModels(store, () => canvas.fit(), message)));
+  btn('check').addEventListener('click', () => (toRoot(), openFlowCheck(store, canvas, () => showView('flow'))));
+  btn('experiments').addEventListener('click', () => (toRoot(), openExperiments(store)));
   btn('help').addEventListener('click', () => openHelp());
   btn('undo').addEventListener('click', () => store.undo());
   btn('redo').addEventListener('click', () => store.redo());
   btn('fit').addEventListener('click', () => (view3d.element.hidden ? canvas.fit() : view3d.frame()));
   // Experiência e resultados numa janela centrada; o resto da app fica bloqueado enquanto está aberta
   btn('run').addEventListener('click', () => {
+    toRoot();
     const { body, box } = openModal('Experiência e resultados', 'wide runlg');
     box.addEventListener('pointerdown', (e) => e.stopPropagation());
     body.append(runPanel.element);
@@ -214,7 +264,8 @@ export function mountEditor(root: HTMLElement): EditorStore {
       e.preventDefault();
       store.select({ kind: 'objects', ids: store.model.objects.map((o) => o.id) });
     } else if (e.key === 'Escape') {
-      store.select(null);
+      if (!studyFull.hidden) showView('flow');
+      else store.select(null);
     }
   });
 

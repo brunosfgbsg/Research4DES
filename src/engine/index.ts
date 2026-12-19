@@ -14,3 +14,4 @@ export * from './kriging';
 export * from './sequential';
 export * from './selection';
 export * from './tradExperiment';
+export * from './subprocess';

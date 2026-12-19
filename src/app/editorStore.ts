@@ -17,7 +17,62 @@ const AUTOSAVE_KEY = 'r4des.model';
 const MAX_UNDO = 100;
 
 export class EditorStore {
-  model: Model;
+  private root!: Model;
+  /** Subprocessos abertos (do mais alto para o mais fundo). Vazio = fluxo principal. */
+  scopePath: string[] = [];
+  private scopeCache: { sub: object; proxy: Model } | null = null;
+
+  /**
+   * Modelo em edição: o modelo completo ou, dentro de um subprocesso, uma vista dele cujos objetos
+   * e ligações são os do subprocesso (tudo o resto é o do modelo completo).
+   */
+  get model(): Model {
+    if (!this.scopePath.length) return this.root;
+    let objs = this.root.objects;
+    let sub: NonNullable<Model['objects'][number]['sub']> | undefined;
+    for (const id of this.scopePath) {
+      sub = objs.find((o) => o.id === id)?.sub;
+      if (!sub) {
+        this.scopePath = [];
+        return this.root;
+      }
+      objs = sub.objects;
+    }
+    const target = sub!;
+    if (this.scopeCache?.sub !== target) {
+      const proxy = new Proxy(this.root, {
+        get: (t, p) => (p === 'objects' ? target.objects : p === 'links' ? target.links : Reflect.get(t, p)),
+        set: (t, p, v) => {
+          if (p === 'objects') target.objects = v as typeof target.objects;
+          else if (p === 'links') target.links = v as typeof target.links;
+          else Reflect.set(t, p, v);
+          return true;
+        },
+      });
+      this.scopeCache = { sub: target, proxy };
+    }
+    return this.scopeCache.proxy;
+  }
+  set model(m: Model) {
+    this.root = m;
+    this.scopeCache = null;
+  }
+
+  /** Modelo completo, mesmo dentro de um subprocesso. */
+  get fullModel(): Model {
+    return this.root;
+  }
+
+  enterScope(id: string): void {
+    this.scopePath = [...this.scopePath, id];
+    this.selection = null;
+    this.changed();
+  }
+  exitScope(levels = 1): void {
+    this.scopePath = this.scopePath.slice(0, Math.max(0, this.scopePath.length - levels));
+    this.selection = null;
+    this.changed();
+  }
   selection: Selection = null;
   private undoStack: string[] = [];
   private redoStack: string[] = [];
@@ -42,20 +97,20 @@ export class EditorStore {
 
   /** Guarda o estado atual para desfazer. Chamar antes de alterar o modelo. */
   checkpoint(): void {
-    this.undoStack.push(JSON.stringify(this.model));
+    this.undoStack.push(JSON.stringify(this.root));
     if (this.undoStack.length > MAX_UNDO) this.undoStack.shift();
     this.redoStack = [];
   }
 
   /** Alteração completa: checkpoint, alteração, aviso. Devolve a mensagem de erro, se houver. */
   edit(fn: (m: Model) => string | null | void): string | null {
-    const before = JSON.stringify(this.model);
+    const before = JSON.stringify(this.root);
     const err = fn(this.model) ?? null;
     if (err) {
       this.model = JSON.parse(before) as Model;
       return err;
     }
-    if (JSON.stringify(this.model) !== before) {
+    if (JSON.stringify(this.root) !== before) {
       this.undoStack.push(before);
       if (this.undoStack.length > MAX_UNDO) this.undoStack.shift();
       this.redoStack = [];
@@ -68,7 +123,14 @@ export class EditorStore {
   /** Último bloco acrescentado (para a ligação automática). */
   lastAdded: string | null = null;
 
+  private emptyTaps = new Set<() => void>();
+  /** Avisa quando se toca numa zona vazia que não tinha nada selecionado. */
+  onEmptyTap(fn: () => void): void {
+    this.emptyTaps.add(fn);
+  }
+
   select(sel: Selection): void {
+    if (sel === null && this.selection === null) this.emptyTaps.forEach((fn) => fn());
     if (sel?.kind === 'objects' && sel.ids.length < 2) sel = sel.ids.length ? { kind: 'object', id: sel.ids[0] } : null;
     this.selection = sel;
     this.listeners.forEach((fn) => fn());
@@ -84,7 +146,7 @@ export class EditorStore {
   undo(): void {
     const prev = this.undoStack.pop();
     if (!prev) return;
-    this.redoStack.push(JSON.stringify(this.model));
+    this.redoStack.push(JSON.stringify(this.root));
     this.model = JSON.parse(prev) as Model;
     this.fixSelection();
     this.changed();
@@ -93,7 +155,7 @@ export class EditorStore {
   redo(): void {
     const next = this.redoStack.pop();
     if (!next) return;
-    this.undoStack.push(JSON.stringify(this.model));
+    this.undoStack.push(JSON.stringify(this.root));
     this.model = JSON.parse(next) as Model;
     this.fixSelection();
     this.changed();
@@ -103,6 +165,7 @@ export class EditorStore {
   load(model: Model): void {
     this.checkpoint();
     this.model = clone(model);
+    this.scopePath = [];
     this.selection = null;
     this.changed();
   }
@@ -119,7 +182,7 @@ export class EditorStore {
 
   private save(): void {
     try {
-      this.storage?.setItem(AUTOSAVE_KEY, JSON.stringify(this.model));
+      this.storage?.setItem(AUTOSAVE_KEY, JSON.stringify(this.root));
     } catch {
       /* armazenamento cheio ou bloqueado: ignora */
     }

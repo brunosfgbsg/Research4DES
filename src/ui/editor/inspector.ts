@@ -20,7 +20,7 @@ import {
   setProperty,
   uniqueDataName,
 } from '../../app/modelOps';
-import { BASE_LIBRARY, instanceProps, validateModel, type Assignment, type Branch, type Model, type PropValue, type PropertyDef, type ValueExpr } from '../../engine';
+import { BASE_LIBRARY, instanceProps, isSubBoundary, validateModel, type Assignment, type Branch, type Model, type PropValue, type PropertyDef, type ValueExpr } from '../../engine';
 import { esc } from '../util';
 import { exprInput } from './exprInput';
 import { openTypeEditor } from './typeEditor';
@@ -181,7 +181,7 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
     const unlinked = outs.filter((p) => !m.links.some((l) => l.from === id && (l.fromPort ?? outs[0]) === p));
     let probs: string[] = [];
     try {
-      probs = validateModel(m, BASE_LIBRARY).filter((p) => p.startsWith(`${id}:`) || p.startsWith(`${id} `));
+      probs = validateModel(m, BASE_LIBRARY).filter((p) => p.startsWith(`${id}:`) || p.startsWith(`${id} `) || (!!obj.sub && p.startsWith(`${id}_`)));
     } catch {
       /* ignora */
     }
@@ -189,6 +189,7 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
       <h3>${esc(typeInfo.icon ?? '')} ${esc(typeInfo.label ?? 'Objeto')}</h3>
       ${typeInfo.description ? `<p class="muted small">${esc(typeInfo.description)}</p>` : ''}
       <label class="field"><span>Nome</span><input id="o-id" value="${esc(obj.id)}"></label>
+      ${obj.sub ? `<button type="button" class="btn primary" id="o-open">⤢ ${tr('Abrir o subprocesso', 'Open the subprocess')}</button>` : ''}
       ${probs.map((p) => `<p class="status error small">${esc(p)}</p>`).join('')}
       ${isBlock && unlinked.length ? `<p class="status warn small">Saída por ligar: ${unlinked.map((p) => esc(p === 'out' ? 'saída' : p)).join(', ')}. Puxe do círculo para outro bloco.</p>` : ''}
       <div class="props"></div>
@@ -217,7 +218,7 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
           <a href="https://quaternius.com" target="_blank" rel="noopener">Quaternius</a>,
           <a href="https://poly.pizza" target="_blank" rel="noopener">Poly Pizza</a>.</p>
       </details>
-      <button type="button" class="btn danger" id="o-del">Apagar objeto</button>`;
+      ${isSubBoundary(obj.type) ? '' : '<button type="button" class="btn danger" id="o-del">Apagar objeto</button>'}`;
     const setVisual = (patch: Record<string, unknown>) =>
       commit((mm) => {
         const o = mm.objects.find((x) => x.id === id);
@@ -247,7 +248,8 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
         render();
       } else store.select({ kind: 'object', id: newId });
     });
-    el.querySelector('#o-del')!.addEventListener('click', () => commit((mm) => removeObject(mm, id)));
+    el.querySelector('#o-del')?.addEventListener('click', () => commit((mm) => removeObject(mm, id)));
+    el.querySelector('#o-open')?.addEventListener('click', () => store.enterScope(id));
     el.querySelector('#o-edit-type')?.addEventListener('click', () => openTypeEditor(store, obj.type, onMessage));
     const newTypeName = () => el.querySelector<HTMLInputElement>('#o-new-type')!.value.trim();
     el.querySelector('#o-derive')!.addEventListener('click', () => {

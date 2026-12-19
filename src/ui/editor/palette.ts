@@ -30,7 +30,7 @@ export function createPalette(store: EditorStore, target: PaletteTarget): HTMLEl
             ${rt.icon ? `<span class="pal-icon">${esc(rt.icon)}</span>` : '<span class="swatch"></span>'}<span>${esc(label)}</span></div>`;
     };
     const flow = types.filter((t) => getType(store.model, t).group === 'fluxo');
-    const others = types.filter((t) => !flow.includes(t));
+    const others = types.filter((t) => !flow.includes(t) && getType(store.model, t).group !== 'interno');
     el.innerHTML =
       `<h3>Fluxo do processo</h3>${flow.map(item).join('')}` +
       `<details class="pal-group"${others.some((t) => store.model.objects.some((o) => o.type === t)) ? ' open' : ''}><summary>Objetos</summary>${others.map(item).join('')}</details>` +

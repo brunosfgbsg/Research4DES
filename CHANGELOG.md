@@ -3,6 +3,17 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.1.7 · 2026-12-19
+
+Subprocessos, Otimização em ecrã inteiro, painel Modelo e blocos com informação.
+
+- Novo bloco **Subprocesso** (na paleta, antes do Eliminar): tem um fluxo próprio com Entrada e Saída. Abre-se com o botão ⤢ no bloco (ou "Abrir o subprocesso" nas Propriedades); no topo da tela há o caminho de volta (◂ Fluxo principal › Subprocesso). Dentro editam-se os blocos como no fluxo principal, incluindo outros subprocessos. Antes de simular, o modelo é achatado (os blocos de dentro ficam com o nome `Subprocesso_Bloco` nos resultados). Verificar fluxo mostra as entidades a passar pelo bloco Subprocesso. Avisa se a Entrada ou a Saída não estiverem ligadas.
+- O botão **Cenários** passou a **Otimização** (otimização por simulação: desenho de experiências, kriging e seleção do melhor com KN/OCBA) e abre num ecrã inteiro com ✕ para fechar (Esc também fecha).
+- Otimização: depois do clique em **▶ Analisar tudo**, no passo 2, tudo corre sozinho até ao resultado final (desenho, simulação, ciclo sequencial e escolha com KN). O passo a passo continua disponível em "Só gerar o desenho".
+- O zoom (pinça, roda com Ctrl, gestos do Mac) só funciona nos modelos (fluxo e 3D); na página, nas janelas e nos painéis já não há zoom.
+- O painel da direita só aparece quando há um bloco ou ligação selecionado; tocar numa zona vazia (2D ou 3D) fecha-o. O botão **Modelo**, ao lado de Fluxo e 3D, mostra as propriedades do modelo (já não aparecem sempre que se toca noutro bloco).
+- Os blocos mostram uma indicação curta dos parâmetros principais (intervalo das chegadas, recurso e duração, percentagens do Decidir, tamanho do lote, etc.).
+
 ## v0.1.6 · 2026-12-18
 
 Um stream de números aleatórios por fonte de aleatoriedade.
