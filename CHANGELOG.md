@@ -3,6 +3,10 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.1.8 · 2026-12-19
+
+- Em todos os campos editáveis (blocos, modelo, Definições, Experiências, Otimização, janelas e expressões), tocar para editar seleciona logo o conteúdo todo, para escrever por cima mais depressa.
+
 ## v0.1.7 · 2026-12-19
 
 Subprocessos, Otimização em ecrã inteiro, painel Modelo e blocos com informação.

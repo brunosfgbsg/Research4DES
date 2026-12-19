@@ -269,12 +269,6 @@ export function mountEditor(root: HTMLElement): EditorStore {
     }
   });
 
-  // Ao entrar num campo, o valor fica todo selecionado (exceto nas expressões)
-  root.addEventListener('focusin', (e) => {
-    const t = e.target as HTMLInputElement;
-    if (t.tagName === 'INPUT' && ['text', 'number', ''].includes(t.type) && !t.closest('.expr-input')) setTimeout(() => t.select(), 0);
-  });
-
   requestAnimationFrame(() => canvas.fit());
   return store;
 }
