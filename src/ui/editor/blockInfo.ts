@@ -1,5 +1,5 @@
 /** Indicação curta dos parâmetros de um bloco, para mostrar dentro dele na tela. */
-import { instanceProps, type ObjectInstance, type PropValue, type ResolvedType } from '../../engine';
+import { instanceProps, PICTURE_ATTRIBUTE, pictureFor, type ObjectInstance, type PropValue, type ResolvedType } from '../../engine';
 import { isSubBoundary } from '../../engine';
 
 const MAX = 24;
@@ -60,7 +60,8 @@ export function blockSummary(type: ResolvedType, obj: ObjectInstance): string {
     case 'Atribuir': {
       const l = (Array.isArray(p.Atribuicoes) ? p.Atribuicoes : []) as { target: string; value: PropValue }[];
       if (!l.length) return '';
-      return cut(`${l[0].target} = ${show(l[0].value)}${l.length > 1 ? ` +${l.length - 1}` : ''}`);
+      const v = l[0].target === PICTURE_ATTRIBUTE && typeof l[0].value === 'number' ? pictureFor(l[0].value).name : show(l[0].value);
+      return cut(`${l[0].target} = ${v}${l.length > 1 ? ` +${l.length - 1}` : ''}`);
     }
     case 'Registar':
       return cut(`${show(p.Nome)}`);

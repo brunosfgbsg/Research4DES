@@ -15,3 +15,4 @@ export * from './sequential';
 export * from './selection';
 export * from './tradExperiment';
 export * from './subprocess';
+export * from './pictures';

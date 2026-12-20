@@ -14,6 +14,7 @@
 import { EventCalendar } from './calendar';
 import { sample, type DistSpec } from './distributions';
 import { compile, type ExprContext, type Value } from './expressions';
+import { DEFAULT_PICTURE, PICTURE_ATTRIBUTE, pictureFor } from './pictures';
 import { BASE_LIBRARY } from './library';
 import {
   instanceProps,
@@ -57,6 +58,8 @@ export interface TraceEvent {
   entity?: number;
   /** Tipo da entidade. */
   entityType?: string;
+  /** Número da figura da entidade (atributo Figura), para a animação. */
+  picture?: number;
   /** Em 'leave': objeto de destino e instante de chegada (há tempo de deslocação). */
   to?: string;
   arrive?: number;
@@ -769,7 +772,7 @@ export class Simulation {
   }
 
   private emit(kind: TraceEvent['kind'], obj: ObjRuntime, entity?: Entity | null): void {
-    this.trace?.({ time: this.now, kind, object: obj.id, entity: entity?.id, entityType: entity?.type });
+    this.trace?.({ time: this.now, kind, object: obj.id, entity: entity?.id, entityType: entity?.type, picture: entity ? this.pictureOf(entity) : undefined });
   }
 
   private resume(token: Token): void {
@@ -914,7 +917,7 @@ export class Simulation {
         }
         case 'create': {
           const type = this.text(step.entityType, obj) || DEFAULT_ENTITY_TYPE;
-          const entity: Entity = { id: this.nextEntityId++, createdAt: this.now, type, states: { ...(this.model.attributes ?? {}) } };
+          const entity: Entity = { id: this.nextEntityId++, createdAt: this.now, type, states: { [PICTURE_ATTRIBUTE]: DEFAULT_PICTURE, ...(this.model.attributes ?? {}) } };
           obj.st.created++;
           this.wip.add(1, this.now);
           const ts = this.typeStat(type);
@@ -1118,7 +1121,7 @@ export class Simulation {
     const target = this.objects.get(link.to)!;
     const travel = link.travelTime === undefined ? 0 : Math.max(0, this.evalNum(link.travelTime, obj, token.entity));
     obj.st.exited++;
-    this.trace?.({ time: this.now, kind: 'leave', object: obj.id, entity: token.entity.id, entityType: token.entity.type, to: target.id, arrive: this.now + travel });
+    this.trace?.({ time: this.now, kind: 'leave', object: obj.id, entity: token.entity.id, entityType: token.entity.type, picture: this.pictureOf(token.entity), to: target.id, arrive: this.now + travel });
     const arrive = () => {
       token.obj = target;
       token.port = link.toPort;
@@ -1136,6 +1139,10 @@ export class Simulation {
     }
     arrive();
     return true;
+  }
+
+  private pictureOf(ent: Entity): number {
+    return pictureFor(ent.states[PICTURE_ATTRIBUTE] ?? DEFAULT_PICTURE).id;
   }
 
   private attrOf(ent: Entity | null, name: string): Value {

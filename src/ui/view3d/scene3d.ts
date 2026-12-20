@@ -10,7 +10,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
 import type { EditorStore } from '../../app/editorStore';
 import { getType } from '../../app/modelOps';
-import type { Model, ObjectInstance, VisualSpec } from '../../engine';
+import { DEFAULT_PICTURE, pictureFor, type Model, type ObjectInstance, type VisualSpec } from '../../engine';
 import { esc } from '../util';
 import { Animator, type EntityPlace } from './animator';
 
@@ -354,7 +354,37 @@ export function create3DView(store: EditorStore, onMessage: (msg: string, isErro
   }
 
   const entityGeo = new THREE.SphereGeometry(0.22, 18, 12);
-  const entityMat = new THREE.MeshStandardMaterial({ color: 0xf2a33a, roughness: 0.5 });
+  /** Um material por figura (cor), partilhado pelas esferas com a mesma figura. */
+  const entityMats = new Map<number, THREE.MeshStandardMaterial>();
+  function entityMat(picture: number): THREE.MeshStandardMaterial {
+    let mat = entityMats.get(picture);
+    if (!mat) entityMats.set(picture, (mat = new THREE.MeshStandardMaterial({ color: pictureFor(picture).color, roughness: 0.5 })));
+    return mat;
+  }
+  /** Muda a cor da entidade para a da sua figura. Nos modelos glTF tinge os materiais (cópias próprias). */
+  function applyPicture(m: THREE.Object3D, picture: number): void {
+    if (m.userData.picture === picture) return;
+    m.userData.picture = picture;
+    if (m instanceof THREE.Mesh && m.geometry === entityGeo) {
+      m.material = entityMat(picture);
+      return;
+    }
+    const tint = new THREE.Color(pictureFor(picture).color);
+    m.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      if (!o.userData.ownMats) {
+        o.material = Array.isArray(o.material) ? o.material.map((x) => x.clone()) : o.material.clone();
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        o.userData.ownMats = mats;
+        o.userData.baseColors = mats.map((x) => ('color' in x && x.color instanceof THREE.Color ? x.color.clone() : null));
+      }
+      (o.userData.ownMats as THREE.Material[]).forEach((x, i) => {
+        const base = (o.userData.baseColors as (THREE.Color | null)[])[i];
+        if (base && 'color' in x && x.color instanceof THREE.Color)
+          x.color.copy(picture === DEFAULT_PICTURE ? base : base.clone().lerp(tint, 0.65));
+      });
+    });
+  }
   function entityMesh(id: number): THREE.Object3D {
     let m = entityMeshes.get(id);
     if (!m) {
@@ -366,7 +396,8 @@ export function create3DView(store: EditorStore, onMessage: (msg: string, isErro
           entityMixers.set(id, mixer);
         }
       } else {
-        m = new THREE.Mesh(entityGeo, entityMat);
+        m = new THREE.Mesh(entityGeo, entityMat(DEFAULT_PICTURE));
+        m.userData.picture = DEFAULT_PICTURE;
         m.castShadow = true;
       }
       entityMeshes.set(id, m);
@@ -387,6 +418,7 @@ export function create3DView(store: EditorStore, onMessage: (msg: string, isErro
       const pos = positionOf(id, place, serviceSlots);
       if (!pos) continue;
       const m = entityMesh(id);
+      applyPicture(m, animator.pictures.get(id) ?? DEFAULT_PICTURE);
       const prev = m.position.clone();
       m.position.copy(pos);
       const d = pos.clone().sub(prev).setY(0);

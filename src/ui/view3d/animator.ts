@@ -18,6 +18,8 @@ export class Animator {
   playing = false;
   error: string | null = null;
   readonly entities = new Map<number, EntityPlace>();
+  /** Figura (atributo Figura) de cada entidade, atualizada a cada acontecimento. */
+  readonly pictures = new Map<number, number>();
   private seed: number;
 
   constructor(
@@ -30,6 +32,7 @@ export class Animator {
 
   private makeSim(): Simulation {
     this.entities.clear();
+    this.pictures.clear();
     this.time = 0;
     this.error = null;
     try {
@@ -66,6 +69,7 @@ export class Animator {
 
   private onTrace(e: TraceEvent): void {
     if (e.entity === undefined) return;
+    if (e.picture !== undefined) this.pictures.set(e.entity, e.picture);
     switch (e.kind) {
       case 'create':
       case 'enter':
@@ -85,6 +89,7 @@ export class Animator {
       case 'destroy':
       case 'join':
         this.entities.delete(e.entity);
+        this.pictures.delete(e.entity);
         break;
     }
   }

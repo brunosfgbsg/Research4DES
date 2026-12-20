@@ -3,6 +3,17 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.2.0 · 2026-12-20
+
+Figura das entidades: cada entidade pode mudar de cor na animação.
+
+- Todas as entidades têm o atributo **Figura** (em inglês aparece como "Figura (Picture)"). Nascem com a figura 1, a esfera laranja de sempre.
+- Há 8 figuras, a mesma esfera em 8 cores, cada uma com um número interno: 1 laranja, 2 azul, 3 verde, 4 vermelho, 5 roxo, 6 amarelo, 7 ciano, 8 rosa.
+- Bloco Atribuir: o alvo de cada atribuição escolhe-se numa lista com a Figura (sempre disponível), os atributos já usados ou declarados e as variáveis globais; "Novo…" cria um atributo. Com a Figura escolhida, o valor é uma lista das 8 cores (sem acrescentar figuras novas) ou "Expressão…", para a figura vir de uma variável, de um atributo ou de uma conta. Os outros atributos continuam a aceitar qualquer valor ou expressão.
+- Valores da Figura fora de 1 a 8 dão a volta (9 = 1, 10 = 2, …), para um contador poder percorrer as cores.
+- Vista 3D: as entidades aparecem com a cor da sua figura e mudam de cor logo que saem do Atribuir. Com um modelo glTF próprio, a cor tinge o modelo.
+- O bloco Atribuir mostra o nome da cor na tela (ex.: "Figura = Azul") e a Ajuda explica o atributo.
+
 ## v0.1.9 · 2026-12-20
 
 Sem zoom nem deslocamentos desnecessários: a app comporta-se como uma aplicação, com zoom só nos modelos.

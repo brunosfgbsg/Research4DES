@@ -3,7 +3,7 @@
  */
 import { locale, tr } from '../../app/i18n';
 import type { EditorStore } from '../../app/editorStore';
-import { FLOW_BLOCKS, FUNCTION_HELP, type Model } from '../../engine';
+import { ENTITY_PICTURES, FLOW_BLOCKS, FUNCTION_HELP, type Model } from '../../engine';
 import { LIBRARY_FILE, libraryFromFile, libraryToFile, mergeLibraries } from '../../app/modelLibrary';
 import { esc } from '../util';
 
@@ -58,6 +58,10 @@ export function openHelp(): void {
       <details><summary>Blocos do fluxo do processo</summary>${blocks}</details>
       <details><summary>Funções das expressões</summary>
         <p>Também: <code>TNOW</code> (tempo atual), <code>createTime</code>, <code>entityType</code>, parâmetros, variáveis e atributos pelo nome; operadores + − * / ^ %, comparações == &lt;&gt; &lt; &lt;= &gt; &gt;=, and, or, not. As filas chamam-se <code>Fila_&lt;bloco&gt;</code> (no Sincronizar, <code>Fila_&lt;bloco&gt;_1</code>, <code>_2</code>…).</p>
+        <p>${tr(
+          `Todas as entidades têm o atributo <code>Figura</code>, com o número da cor com que aparecem na animação (${ENTITY_PICTURES.map((p) => `${p.id} ${p.name.toLowerCase()}`).join(', ')}; nascem com 1). Muda-se no bloco Atribuir, com uma cor da lista ou com uma expressão; valores fora de 1 a 8 dão a volta (9 = 1).`,
+          `Every entity has the <code>Figura</code> (picture) attribute, with the number of the colour it shows in the animation (${ENTITY_PICTURES.map((p) => `${p.id} ${p.nameEn.toLowerCase()}`).join(', ')}; it starts as 1). Change it in the Assign block, with a colour from the list or with an expression; values outside 1 to 8 wrap around (9 = 1).`,
+        )}</p>
         <table class="results compact"><tbody>${funcs}</tbody></table>
       </details>
       <details><summary>${tr('Experiências e Otimização', 'Experiments and Optimization')}</summary>

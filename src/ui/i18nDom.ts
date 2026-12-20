@@ -518,7 +518,6 @@ const D: Record<string, string> = {
   'Condição, ex.: NEF(Fila_X) >= 5': 'Condition, e.g. NEF(Fila_X) >= 5',
   'Segue o primeiro ramo cuja condição é verdadeira; se nenhuma for, sai por Senão.': 'Follows the first branch whose condition is true; if none is, it leaves through Else.',
   'Cada ramo tem a sua probabilidade; o que falta para 1 sai por Senão.': 'Each branch has its probability; what is left up to 1 leaves through Else.',
-  'Um nome que seja variável global (separador Modelo) muda a variável; qualquer outro nome passa a ser atributo da entidade.': 'A name that is a global variable (Model tab) changes the variable; any other name becomes an entity attribute.',
   'do melhor dos finalistas.': 'of the best finalist.',
   'em competição (limite de réplicas)': 'still competing (replication limit)',
   '(corte pelo melhor cenário, com os outros parâmetros fixos)': '(slice through the best scenario, with the other parameters fixed)',

@@ -15,6 +15,7 @@ import type { DistSpec } from './distributions';
 import { references } from './expressions';
 
 import { flattenModel, subprocessErrors } from './subprocess';
+import { PICTURE_ATTRIBUTE } from './pictures';
 
 export const MODEL_FORMAT = 'research4des-model';
 export const MODEL_FORMAT_VERSION = 1;
@@ -536,7 +537,7 @@ export interface KnownNames {
 
 /** Nomes que as expressões podem usar. */
 export function knownNames(model: Model): KnownNames {
-  const values = new Set<string>(['createTime', 'entityType']);
+  const values = new Set<string>(['createTime', 'entityType', PICTURE_ATTRIBUTE]);
   Object.keys(model.parameters ?? {}).forEach((n) => values.add(n));
   Object.keys(model.variables ?? {}).forEach((n) => values.add(n));
   Object.keys(model.attributes ?? {}).forEach((n) => values.add(n));

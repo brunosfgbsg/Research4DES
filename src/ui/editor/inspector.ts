@@ -20,7 +20,7 @@ import {
   setProperty,
   uniqueDataName,
 } from '../../app/modelOps';
-import { BASE_LIBRARY, instanceProps, isSubBoundary, validateModel, type Assignment, type Branch, type Model, type PropValue, type PropertyDef, type ValueExpr } from '../../engine';
+import { BASE_LIBRARY, DEFAULT_PICTURE, ENTITY_PICTURES, PICTURE_ATTRIBUTE, knownNames, instanceProps, isSubBoundary, validateModel, type Assignment, type Branch, type Model, type PropValue, type PropertyDef, type ValueExpr } from '../../engine';
 import { esc } from '../util';
 import { exprInput } from './exprInput';
 import { openTypeEditor } from './typeEditor';
@@ -389,19 +389,11 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
         const list = (Array.isArray(pv) ? pv : []) as Assignment[];
         const box = document.createElement('div');
         box.className = 'rows';
+        const setTarget = (i: number, nn: string) => setAny(list.map((x, j) => (j === i ? { ...x, target: nn } : x)));
+        const setValue = (i: number, v: ValueExpr) => setAny(list.map((x, j) => (j === i ? { ...x, value: v } : x)));
         list.forEach((a, i) => {
           const r = document.createElement('div');
           r.className = 'row-item';
-          const t = document.createElement('input');
-          t.className = 'row-name';
-          t.value = a.target;
-          t.setAttribute('list', 'r4des-targets');
-          t.title = 'Variável global ou atributo da entidade';
-          t.addEventListener('change', () => {
-            const nn = t.value.trim();
-            if (!/^[\p{L}_][\p{L}\p{N}_]*$/u.test(nn)) return fail('nome inválido.');
-            setAny(list.map((x, j) => (j === i ? { ...x, target: nn } : x)));
-          });
           const eq = document.createElement('span');
           eq.textContent = '=';
           const del = document.createElement('button');
@@ -409,17 +401,24 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
           del.className = 'icon-btn small';
           del.textContent = '✕';
           del.addEventListener('click', () => setAny(list.filter((_, j) => j !== i)));
-          r.append(t, eq, exprInput(m, a.value, (v) => setAny(list.map((x, j) => (j === i ? { ...x, value: v } : x))), fail), del);
+          const value =
+            a.target === PICTURE_ATTRIBUTE
+              ? pictureInput(m, a.value, (v) => setValue(i, v), fail)
+              : exprInput(m, a.value, (v) => setValue(i, v), fail);
+          r.append(targetSelect(m, a.target, (nn) => setTarget(i, nn), fail), eq, value, del);
           box.append(r);
         });
         const add = document.createElement('button');
         add.type = 'button';
         add.className = 'link-btn';
         add.textContent = '+ atribuição';
-        add.addEventListener('click', () => setAny([...list, { target: 'Atributo', value: 1 }]));
+        add.addEventListener('click', () => setAny([...list, { target: PICTURE_ATTRIBUTE, value: DEFAULT_PICTURE }]));
         const note = document.createElement('p');
         note.className = 'muted small';
-        note.textContent = 'Um nome que seja variável global (separador Modelo) muda a variável; qualquer outro nome passa a ser atributo da entidade.';
+        note.textContent = tr(
+          'Escolha o atributo ou a variável global a mudar; "Novo…" cria um atributo. A Figura (cor da entidade na animação) existe sempre e o seu número também pode vir de uma expressão.',
+          'Choose the attribute or global variable to change; "New…" creates an attribute. Figura (the entity\'s colour in the animation) always exists and its number can also come from an expression.',
+        );
         row.append(box, add, note);
         return row;
       }
@@ -525,4 +524,105 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
   store.subscribe(render);
   render();
   return el;
+}
+
+/** Escolha do alvo de uma atribuição: Figura, atributos conhecidos, variáveis globais ou um atributo novo. */
+function targetSelect(m: Model, current: string, onSet: (name: string) => void, fail: (msg: string) => void): HTMLElement {
+  const known = knownNames(m);
+  const params = new Set(Object.keys(m.parameters ?? {}));
+  const vars = [...known.variables];
+  const attrs = [...new Set([...Object.keys(m.attributes ?? {}), ...known.values])].filter(
+    (n) => n !== PICTURE_ATTRIBUTE && n !== 'createTime' && n !== 'entityType' && !params.has(n) && !known.variables.has(n),
+  );
+  if (current && current !== PICTURE_ATTRIBUTE && !vars.includes(current) && !attrs.includes(current)) attrs.push(current);
+  const NEW = '\u0000new';
+  const sel = document.createElement('select');
+  sel.className = 'row-name';
+  sel.title = tr('Atributo da entidade ou variável global', 'Entity attribute or global variable');
+  const opt = (v: string, label = v) => `<option value="${esc(v)}">${esc(label)}</option>`;
+  sel.innerHTML =
+    `<optgroup label="${esc(tr('Atributos', 'Attributes'))}">${opt(PICTURE_ATTRIBUTE, tr('Figura', 'Figura (Picture)'))}${attrs.sort().map((n) => opt(n)).join('')}</optgroup>` +
+    (vars.length ? `<optgroup label="${esc(tr('Variáveis globais', 'Global variables'))}">${vars.sort().map((n) => opt(n)).join('')}</optgroup>` : '') +
+    opt(NEW, tr('Novo…', 'New…'));
+  sel.value = current || PICTURE_ATTRIBUTE;
+  const wrap = document.createElement('div');
+  wrap.className = 'target-pick';
+  wrap.append(sel);
+  sel.addEventListener('change', () => {
+    if (sel.value !== NEW) return onSet(sel.value);
+    // nome novo: troca a lista por uma caixa de texto
+    const inp = document.createElement('input');
+    inp.className = 'row-name';
+    inp.placeholder = tr('nome', 'name');
+    inp.title = tr('Nome do novo atributo', 'Name of the new attribute');
+    let done = false;
+    const finish = (commit: boolean) => {
+      if (done) return;
+      const nn = inp.value.trim();
+      if (commit && nn) {
+        if (!/^[\p{L}_][\p{L}\p{N}_]*$/u.test(nn)) {
+          fail(tr('nome inválido.', 'invalid name.'));
+          return;
+        }
+        done = true;
+        onSet(nn);
+        return;
+      }
+      done = true;
+      sel.value = current || PICTURE_ATTRIBUTE;
+      inp.replaceWith(sel);
+    };
+    inp.addEventListener('change', () => finish(true));
+    inp.addEventListener('blur', () => finish(!!inp.value.trim()));
+    inp.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') finish(false);
+    });
+    sel.replaceWith(inp);
+    inp.focus();
+  });
+  return wrap;
+}
+
+/** Valor da Figura: uma das cores da lista ou uma expressão (variável, atributo, contas…). */
+function pictureInput(m: Model, value: ValueExpr, onSet: (v: ValueExpr) => void, fail: (msg: string) => void): HTMLElement {
+  const EXPR = 'expr';
+  const wrap = document.createElement('div');
+  wrap.className = 'picture-pick';
+  const swatch = document.createElement('span');
+  swatch.className = 'pic-swatch';
+  const sel = document.createElement('select');
+  sel.title = tr('Figura da entidade', 'Entity picture');
+  sel.innerHTML =
+    ENTITY_PICTURES.map((p) => `<option value="${p.id}">${p.id} · ${esc(tr(p.name, p.nameEn))}</option>`).join('') +
+    `<option value="${EXPR}">${esc(tr('Expressão…', 'Expression…'))}</option>`;
+  const fixed = typeof value === 'number' && ENTITY_PICTURES.some((p) => p.id === value);
+  sel.value = fixed ? String(value) : EXPR;
+  const pic = fixed ? ENTITY_PICTURES.find((p) => p.id === value)! : null;
+  if (pic) {
+    swatch.style.background = pic.color;
+    swatch.title = tr(pic.name, pic.nameEn);
+  }
+  wrap.append(swatch, sel);
+  const showExpr = (v: ValueExpr) => {
+    if (wrap.querySelector('.expr-input')) return;
+    wrap.classList.add('with-expr');
+    swatch.style.background = 'conic-gradient(' + ENTITY_PICTURES.map((p) => p.color).join(', ') + ')';
+    swatch.title = tr('Depende da expressão', 'Depends on the expression');
+    const ex = exprInput(m, v, onSet, fail, {
+      placeholder: tr('ex.: Cor ou 1 + n % 8', 'e.g.: Colour or 1 + n % 8'),
+      title: tr(
+        'Número da figura (1 a 8). Pode ser uma variável, um atributo ou uma expressão; valores fora de 1 a 8 dão a volta (9 = 1).',
+        'Picture number (1 to 8). It can be a variable, an attribute or an expression; values outside 1 to 8 wrap around (9 = 1).',
+      ),
+    });
+    wrap.append(ex);
+    return ex;
+  };
+  if (!fixed) showExpr(value);
+  sel.addEventListener('change', () => {
+    // "Expressão…" só abre a caixa; o valor muda quando se escrever a expressão
+    if (sel.value === EXPR) showExpr('')?.querySelector('input')?.focus();
+    else onSet(Number(sel.value));
+  });
+  return wrap;
 }
