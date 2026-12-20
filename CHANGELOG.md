@@ -3,6 +3,12 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.2.5 · 2026-12-20
+
+- Verificar fluxo: cada entidade percorre uma ligação só uma vez. Antes, a animação da saída de um bloco repetia-se à entrada no bloco seguinte, e cada entidade (por exemplo, as cópias do Separar) parecia sair duas vezes.
+- Verificar fluxo: as entidades aparecem com a cor da sua Figura e mudam de cor quando um Atribuir a muda, como na 3D. O número fica escuro nas cores claras (amarelo, ciano).
+- Novos testes ao Separar: Duplicar (cópias com número próprio, uma só passagem por bloco, 0 cópias, Round(Unif(150,250)), atributos e figura herdados) e Desfazer (lotes simples e lotes dentro de lotes).
+
 ## v0.2.4 · 2026-12-20
 
 - Bloco Criar: volta a propriedade que define quantas entidades entram em cada chegada, agora com o nome **Número de entidades por chegada** (em inglês, "Number of Entities per Arrival"). Os modelos antigos mantêm o valor que tinham, e o bloco mostra-o na tela (×N) quando não é 1.

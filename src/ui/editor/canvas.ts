@@ -5,7 +5,7 @@ import { selectedIds, type EditorStore } from '../../app/editorStore';
 import { addLink, addObject, autoLink, autoLinkOut, getType, insertOnLink, moveObject, objectPorts, removeLink, removeObject } from '../../app/modelOps';
 import { loadSettings } from '../../app/settings';
 import { tr } from '../../app/i18n';
-import { BASE_LIBRARY, SUB_TYPE, validateModel } from '../../engine';
+import { BASE_LIBRARY, DEFAULT_PICTURE, pictureFor, SUB_TYPE, validateModel } from '../../engine';
 import { blockSummary } from './blockInfo';
 import type { EntityView, FlowStep } from '../../app/flowTrace';
 
@@ -87,7 +87,6 @@ export interface FlowOverlay {
   onPick: (entity: number) => void;
 }
 
-const DOT_COLORS = ['#2563eb', '#16a34a', '#db2777', '#ea580c', '#7c3aed', '#0891b2', '#ca8a04', '#4b5563'];
 
 function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}): SVGElementTagNameMap[K] {
   const el = document.createElementNS(NS, tag);
@@ -713,11 +712,6 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
   let flow: FlowOverlay | null = null;
   const animStart = new Map<string, number>();
   let raf = 0;
-  const typeColor = new Map<string, string>();
-  const colorOf = (t: string) => {
-    if (!typeColor.has(t)) typeColor.set(t, DOT_COLORS[typeColor.size % DOT_COLORS.length]);
-    return typeColor.get(t)!;
-  };
   function linkPathEl(from: string, to: string): SVGPathElement | null {
     const i = store.model.links.findIndex((l) => l.from === from && l.to === to);
     return i < 0 ? null : linksLayer.querySelector<SVGPathElement>(`g.link-g[data-index="${i}"] .link`);
@@ -800,8 +794,10 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
       }
       const g = svg('g', { class: `flow-dot${f.selected === e.id ? ' selected' : ''}`, transform: `translate(${x},${y})` });
       const c = svg('circle', { r: 7 });
-      c.style.fill = colorOf(e.type);
+      const color = pictureFor(e.picture ?? DEFAULT_PICTURE).color;
+      c.style.fill = color;
       const tx = svg('text', { y: 3, 'text-anchor': 'middle' });
+      if (isLight(color)) tx.style.fill = '#1f2937';
       tx.textContent = String(e.id);
       const tip = svg('title');
       tip.textContent = `${e.type} ${e.id}`;
@@ -854,4 +850,10 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
     zoomAt(r.width / 2, r.height / 2, k === 'reset' ? 1 : zoom * (k === 'in' ? 1.25 : 0.8));
   }
   return { element: wrap, fit, zoomStep, toWorld, isOver, place, hoverDrop: (x?: number, y?: number) => hoverDrop(x, y), setFlowOverlay };
+}
+
+/** Cor clara (como o amarelo): o número da entidade escreve-se a escuro. */
+function isLight(hex: string): boolean {
+  const n = parseInt(hex.slice(1), 16);
+  return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 170;
 }

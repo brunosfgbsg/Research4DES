@@ -102,6 +102,8 @@ export interface EntityView {
   from?: string;
   /** Passo em que mudou de estado pela última vez. */
   changedAt: number;
+  /** Número da figura (cor) da entidade nesse momento. */
+  picture?: number;
 }
 
 /** Estado das entidades depois de aplicar os passos 0 … cursor − 1. */
@@ -115,27 +117,30 @@ export function applyStep(ents: Map<number, EntityView>, s: FlowStep, i: number)
   if (s.entity === undefined) return;
   const cur = ents.get(s.entity);
   const type = s.entityType ?? cur?.type ?? '';
+  const picture = s.picture ?? cur?.picture;
+  const set = (v: Omit<EntityView, 'id' | 'type' | 'picture'>) => ents.set(s.entity!, { id: s.entity!, type, picture, ...v });
   switch (s.kind) {
     case 'create':
-      ents.set(s.entity, { id: s.entity, type, obj: s.object, status: 'in', changedAt: i });
+      set({ obj: s.object, status: 'in', changedAt: i });
       break;
     case 'enter':
-      // vinda de uma ligação: guarda a origem para animar o percurso
-      ents.set(s.entity, { id: s.entity, type, obj: s.object, status: 'in', from: cur?.status === 'move' ? cur.from : undefined, changedAt: i });
+      // vinda de uma ligação: continua o mesmo movimento (o mesmo changedAt), para não percorrer a ligação duas vezes
+      if (cur?.status === 'move') set({ obj: s.object, status: 'in', from: cur.from, changedAt: cur.changedAt });
+      else set({ obj: s.object, status: 'in', changedAt: i });
       break;
     case 'queue':
-      ents.set(s.entity, { id: s.entity, type, obj: s.object, status: 'queue', changedAt: i });
+      set({ obj: s.object, status: 'queue', changedAt: i });
       break;
     case 'seize':
     case 'release':
-      ents.set(s.entity, { id: s.entity, type, obj: s.object, status: 'in', changedAt: cur?.changedAt ?? i });
+      set({ obj: s.object, status: 'in', changedAt: cur?.changedAt ?? i });
       break;
     case 'leave':
-      ents.set(s.entity, { id: s.entity, type, obj: s.to ?? s.object, from: s.object, status: 'move', changedAt: i });
+      set({ obj: s.to ?? s.object, from: s.object, status: 'move', changedAt: i });
       break;
     case 'destroy':
     case 'join':
-      ents.set(s.entity, { id: s.entity, type, obj: s.object, status: 'gone', changedAt: i });
+      set({ obj: s.object, status: 'gone', changedAt: i });
       break;
   }
 }
