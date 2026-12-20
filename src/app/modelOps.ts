@@ -17,6 +17,7 @@ import {
   resolveType,
   typeMap,
   type Model,
+  type ObjectInstance,
   type ObjectTypeDef,
   type ParameterDef,
   type PropValue,
@@ -397,7 +398,17 @@ export function parseModel(text: string): Model {
   if (!m || m.format !== MODEL_FORMAT) throw new Error('O ficheiro não é um modelo Research4DES.');
   if (!Array.isArray(m.objects) || !Array.isArray(m.links)) throw new Error('O modelo não tem objetos ou ligações.');
   if (m.formatVersion > MODEL_FORMAT_VERSION) throw new Error('O modelo foi gravado numa versão mais recente da app.');
+  migrateObjects(m.objects);
   return m;
+}
+
+/** Acerta modelos gravados por versões anteriores (também dentro dos subprocessos). */
+function migrateObjects(objects: ObjectInstance[]): void {
+  for (const o of objects) {
+    // v0.2.2: o bloco Criar deixou de ter "Tamanho do lote"
+    if (o.type === 'Criar' && o.properties && 'Lote' in o.properties) delete o.properties.Lote;
+    if (o.sub) migrateObjects(o.sub.objects);
+  }
 }
 
 /** Converte texto escrito pelo utilizador num valor: número ou nome de parâmetro. */

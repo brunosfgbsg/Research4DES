@@ -29,7 +29,7 @@ export function blockSummary(type: ResolvedType, obj: ObjectInstance): string {
   }
   switch (base) {
     case 'Criar':
-      return cut(`${p.PrimeiraChegada ? `1.ª ${show(p.PrimeiraChegada)} · ` : ''}cada ${show(p.Intervalo)}${p.MaximoChegadas ? ` · máx ${show(p.MaximoChegadas)}` : ''}`);
+      return cut(`cada ${show(p.Intervalo)}${p.PrimeiraChegada ? ` · 1.ª ${show(p.PrimeiraChegada)}` : ''}${p.MaximoChegadas ? ` · máx ${show(p.MaximoChegadas)}` : ''}`);
     case 'Processo': {
       const a = p.Acao as string;
       if (a === 'SoEsperar') return cut(`espera ${show(p.Duracao)}`);
