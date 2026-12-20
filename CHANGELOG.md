@@ -3,6 +3,10 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.2.4 · 2026-12-20
+
+- Bloco Criar: volta a propriedade que define quantas entidades entram em cada chegada, agora com o nome **Número de entidades por chegada** (em inglês, "Number of Entities per Arrival"). Os modelos antigos mantêm o valor que tinham, e o bloco mostra-o na tela (×N) quando não é 1.
+
 ## v0.2.3 · 2026-12-20
 
 - Modelos gravados antes da v0.2.2 com o bloco Criar voltam a abrir sem erro: a propriedade "Tamanho do lote" é retirada ao abrir o modelo (também dentro dos subprocessos), em vez de dar "o tipo Criar não tem a propriedade Lote".

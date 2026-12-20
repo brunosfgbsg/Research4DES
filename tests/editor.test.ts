@@ -80,18 +80,13 @@ describe('operações de edição', () => {
   it('abre ficheiros de modelo e recusa outros', () => {
     expect(parseModel(JSON.stringify(LINE2_MODEL)).name).toBe(LINE2_MODEL.name);
     expect(() => parseModel('{}')).toThrow(/não é um modelo/);
-    // modelos antigos: o Criar com "Lote" (até à v0.2.1) abre e valida sem erro
+    // o Criar guarda o número de entidades por chegada (propriedade Lote)
     const old = parseModel(JSON.stringify({
       format: 'research4des-model', formatVersion: 1, name: 'v',
-      objects: [
-        { id: 'C', type: 'Criar', properties: { Intervalo: 'EXPO(1)', Lote: 2 } },
-        { id: 'E', type: 'Eliminar' },
-        { id: 'P', type: 'Subprocesso', sub: { objects: [{ id: 'C2', type: 'Criar', properties: { Lote: 3 } }], links: [] } },
-      ],
+      objects: [{ id: 'C', type: 'Criar', properties: { Intervalo: 'EXPO(1)', Lote: 2 } }, { id: 'E', type: 'Eliminar' }],
       links: [{ from: 'C', to: 'E' }],
     }));
-    expect(old.objects[0].properties).toEqual({ Intervalo: 'EXPO(1)' });
-    expect(old.objects[2].sub!.objects[0].properties).toEqual({});
+    expect(old.objects[0].properties).toEqual({ Intervalo: 'EXPO(1)', Lote: 2 });
     expect(() => parseModel('x')).toThrow(/JSON/);
   });
 

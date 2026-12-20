@@ -49,6 +49,7 @@ export const FLOW_BLOCKS: ObjectTypeDef[] = [
       TipoEntidade: { default: 'Cliente', kind: 'text', label: 'Tipo de entidade' },
       Intervalo: { default: 'EXPO(1)', kind: 'expression', label: 'Intervalo entre chegadas' },
       PrimeiraChegada: { default: 0, kind: 'expression', label: 'Primeira chegada', description: 'Instante da primeira chegada.' },
+      Lote: { default: 1, kind: 'expression', label: 'Número de entidades por chegada' },
       MaximoChegadas: { default: null, kind: 'expression', label: 'Máximo de chegadas', description: 'Vazio = sem limite.' },
     },
     processes: {
@@ -58,7 +59,7 @@ export const FLOW_BLOCKS: ObjectTypeDef[] = [
           step: 'repeat',
           count: { prop: 'MaximoChegadas' },
           steps: [
-            { step: 'create', entityType: { prop: 'TipoEntidade' }, steps: [{ step: 'transfer' }] },
+            { step: 'repeat', count: { prop: 'Lote' }, steps: [{ step: 'create', entityType: { prop: 'TipoEntidade' }, steps: [{ step: 'transfer' }] }] },
             { step: 'delay', time: { prop: 'Intervalo' } },
           ],
         },

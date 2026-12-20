@@ -183,6 +183,7 @@ const D: Record<string, string> = {
   Escala: 'Scale',
   'Tempo entre chegadas': 'Time between arrivals',
   'Primeira chegada': 'First arrival',
+  'Número de entidades por chegada': 'Number of Entities per Arrival',
   'Entidades por chegada': 'Entities per arrival',
   'Máximo de chegadas': 'Maximum arrivals',
   Capacidade: 'Capacity',
