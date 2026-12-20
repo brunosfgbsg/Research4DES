@@ -20,7 +20,7 @@ import {
   setProperty,
   uniqueDataName,
 } from '../../app/modelOps';
-import { BASE_LIBRARY, DEFAULT_PICTURE, ENTITY_PICTURES, PICTURE_ATTRIBUTE, knownNames, instanceProps, isSubBoundary, validateModel, type Assignment, type Branch, type Model, type PropValue, type PropertyDef, type ValueExpr } from '../../engine';
+import { assignmentKind, RESERVED_ATTRIBUTES, type AssignmentKind, BASE_LIBRARY, DEFAULT_PICTURE, ENTITY_PICTURES, PICTURE_ATTRIBUTE, knownNames, instanceProps, isSubBoundary, validateModel, type Assignment, type Branch, type Model, type PropValue, type PropertyDef, type ValueExpr } from '../../engine';
 import { esc } from '../util';
 import { exprInput } from './exprInput';
 import { openTypeEditor } from './typeEditor';
@@ -389,35 +389,63 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
         const list = (Array.isArray(pv) ? pv : []) as Assignment[];
         const box = document.createElement('div');
         box.className = 'rows';
-        const setTarget = (i: number, nn: string) => setAny(list.map((x, j) => (j === i ? { ...x, target: nn } : x)));
-        const setValue = (i: number, v: ValueExpr) => setAny(list.map((x, j) => (j === i ? { ...x, value: v } : x)));
+        /** Muda a atribuição i; com declareVar, cria também a variável global (valor inicial 0). */
+        const update = (i: number, patch: Partial<Assignment>, declareVar?: string) =>
+          commit((mm) => {
+            if (declareVar && !(declareVar in (mm.variables ?? {}))) mm.variables = { ...(mm.variables ?? {}), [declareVar]: 0 };
+            return setProperty(mm, id, name, list.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+          });
         list.forEach((a, i) => {
+          const kind = assignmentKind(a, m.variables);
           const r = document.createElement('div');
-          r.className = 'row-item';
+          r.className = 'row-item assign-item';
+          const kindSel = document.createElement('select');
+          kindSel.className = 'assign-kind';
+          kindSel.title = tr('Tipo de atribuição', 'Assignment type');
+          kindSel.innerHTML = `<option value="attribute">${esc(tr('Atributo', 'Attribute'))}</option><option value="variable">${esc(tr('Variável', 'Variable'))}</option>`;
+          kindSel.value = kind;
           const eq = document.createElement('span');
+          eq.className = 'assign-eq';
           eq.textContent = '=';
           const del = document.createElement('button');
           del.type = 'button';
           del.className = 'icon-btn small';
           del.textContent = '✕';
+          del.title = tr('Apagar atribuição', 'Delete assignment');
           del.addEventListener('click', () => setAny(list.filter((_, j) => j !== i)));
           const value =
-            a.target === PICTURE_ATTRIBUTE
-              ? pictureInput(m, a.value, (v) => setValue(i, v), fail)
-              : exprInput(m, a.value, (v) => setValue(i, v), fail);
-          r.append(targetSelect(m, a.target, (nn) => setTarget(i, nn), fail), eq, value, del);
+            kind === 'attribute' && a.target === PICTURE_ATTRIBUTE
+              ? pictureInput(m, a.value, (v) => update(i, { value: v }), fail)
+              : exprInput(m, a.value, (v) => update(i, { value: v }), fail);
+          value.classList.add('assign-value');
+          const target = targetSelect(m, kind, a.target, (nn, isNew) => update(i, { kind, target: nn }, kind === 'variable' && isNew ? nn : undefined), fail);
+          target.classList.add('assign-target');
+          kindSel.addEventListener('change', () => {
+            const k = kindSel.value as AssignmentKind;
+            if (k === 'attribute') return update(i, { kind: k, target: PICTURE_ATTRIBUTE, value: DEFAULT_PICTURE });
+            const vars = Object.keys(m.variables ?? {}).sort();
+            if (vars.length) return update(i, { kind: k, target: vars[0] });
+            // ainda não há variáveis: pede logo o nome da nova
+            const fresh = targetSelect(m, k, '', (nn) => update(i, { kind: k, target: nn }, nn), fail, () => {
+              kindSel.value = kind;
+              fresh.replaceWith(target);
+            });
+            fresh.classList.add('assign-target');
+            target.replaceWith(fresh);
+          });
+          r.append(kindSel, target, del, eq, value);
           box.append(r);
         });
         const add = document.createElement('button');
         add.type = 'button';
         add.className = 'link-btn';
         add.textContent = '+ atribuição';
-        add.addEventListener('click', () => setAny([...list, { target: PICTURE_ATTRIBUTE, value: DEFAULT_PICTURE }]));
+        add.addEventListener('click', () => setAny([...list, { kind: 'attribute', target: PICTURE_ATTRIBUTE, value: DEFAULT_PICTURE }]));
         const note = document.createElement('p');
         note.className = 'muted small';
         note.textContent = tr(
-          'Escolha o atributo ou a variável global a mudar; "Novo…" cria um atributo. A Figura (cor da entidade na animação) existe sempre e o seu número também pode vir de uma expressão.',
-          'Choose the attribute or global variable to change; "New…" creates an attribute. Figura (the entity\'s colour in the animation) always exists and its number can also come from an expression.',
+          'Escolha primeiro o tipo. Atributo: característica de cada entidade (a Figura, a cor na animação, existe sempre). Variável: valor global do modelo, igual para todas as entidades.',
+          'Choose the type first. Attribute: a characteristic of each entity (Figura, the colour in the animation, always exists). Variable: a global value of the model, the same for every entity.',
         );
         row.append(box, add, note);
         return row;
@@ -526,50 +554,63 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
   return el;
 }
 
-/** Escolha do alvo de uma atribuição: Figura, atributos conhecidos, variáveis globais ou um atributo novo. */
-function targetSelect(m: Model, current: string, onSet: (name: string) => void, fail: (msg: string) => void): HTMLElement {
-  const known = knownNames(m);
-  const params = new Set(Object.keys(m.parameters ?? {}));
-  const vars = [...known.variables];
-  const attrs = [...new Set([...Object.keys(m.attributes ?? {}), ...known.values])].filter(
-    (n) => n !== PICTURE_ATTRIBUTE && n !== 'createTime' && n !== 'entityType' && !params.has(n) && !known.variables.has(n),
-  );
-  if (current && current !== PICTURE_ATTRIBUTE && !vars.includes(current) && !attrs.includes(current)) attrs.push(current);
-  const NEW = '\u0000new';
-  const sel = document.createElement('select');
-  sel.className = 'row-name';
-  sel.title = tr('Atributo da entidade ou variável global', 'Entity attribute or global variable');
-  const opt = (v: string, label = v) => `<option value="${esc(v)}">${esc(label)}</option>`;
-  sel.innerHTML =
-    `<optgroup label="${esc(tr('Atributos', 'Attributes'))}">${opt(PICTURE_ATTRIBUTE, tr('Figura', 'Figura (Picture)'))}${attrs.sort().map((n) => opt(n)).join('')}</optgroup>` +
-    (vars.length ? `<optgroup label="${esc(tr('Variáveis globais', 'Global variables'))}">${vars.sort().map((n) => opt(n)).join('')}</optgroup>` : '') +
-    opt(NEW, tr('Novo…', 'New…'));
-  sel.value = current || PICTURE_ATTRIBUTE;
+/**
+ * Nome do alvo de uma atribuição. Atributo: Figura (sempre), atributos conhecidos ou um novo.
+ * Variável: variáveis globais do modelo ou uma nova. Com current vazio abre logo a caixa do nome novo.
+ */
+function targetSelect(
+  m: Model,
+  kind: AssignmentKind,
+  current: string,
+  onSet: (name: string, isNew: boolean) => void,
+  fail: (msg: string) => void,
+  onCancel?: () => void,
+): HTMLElement {
+  const vars = Object.keys(m.variables ?? {}).sort();
   const wrap = document.createElement('div');
   wrap.className = 'target-pick';
-  wrap.append(sel);
-  sel.addEventListener('change', () => {
-    if (sel.value !== NEW) return onSet(sel.value);
-    // nome novo: troca a lista por uma caixa de texto
+  let names: string[];
+  if (kind === 'variable') names = vars;
+  else {
+    const known = knownNames(m);
+    const params = new Set(Object.keys(m.parameters ?? {}));
+    names = [PICTURE_ATTRIBUTE, ...[...new Set([...Object.keys(m.attributes ?? {}), ...known.values])]
+      .filter((n) => n !== PICTURE_ATTRIBUTE && !RESERVED_ATTRIBUTES.includes(n) && !params.has(n) && !(n in (m.variables ?? {})))
+      .sort()];
+  }
+  if (current && !names.includes(current)) names.push(current);
+  const NEW = ' +new';
+  const sel = document.createElement('select');
+  sel.className = 'row-name';
+  sel.title = kind === 'variable' ? tr('Variável global', 'Global variable') : tr('Atributo da entidade', 'Entity attribute');
+  const opt = (v: string, label = v) => `<option value="${esc(v)}">${esc(label)}</option>`;
+  sel.innerHTML =
+    names.map((n) => opt(n, n === PICTURE_ATTRIBUTE && kind === 'attribute' ? tr('Figura', 'Figura (Picture)') : n)).join('') +
+    opt(NEW, kind === 'variable' ? tr('Nova variável…', 'New variable…') : tr('Novo atributo…', 'New attribute…'));
+  sel.value = current;
+  const askName = () => {
     const inp = document.createElement('input');
     inp.className = 'row-name';
-    inp.placeholder = tr('nome', 'name');
-    inp.title = tr('Nome do novo atributo', 'Name of the new attribute');
+    inp.placeholder = kind === 'variable' ? tr('nome da variável', 'variable name') : tr('nome do atributo', 'attribute name');
+    inp.enterKeyHint = 'done';
     let done = false;
     const finish = (commit: boolean) => {
       if (done) return;
       const nn = inp.value.trim();
       if (commit && nn) {
-        if (!/^[\p{L}_][\p{L}\p{N}_]*$/u.test(nn)) {
-          fail(tr('nome inválido.', 'invalid name.'));
-          return;
-        }
+        if (!/^[\p{L}_][\p{L}\p{N}_]*$/u.test(nn)) return fail(tr('nome inválido.', 'invalid name.'));
+        if (kind === 'attribute' && nn in (m.variables ?? {}))
+          return fail(tr(`"${nn}" já é uma variável global; o atributo tem de ter outro nome.`, `"${nn}" is already a global variable; the attribute needs another name.`));
+        if (kind === 'attribute' && RESERVED_ATTRIBUTES.includes(nn)) return fail(tr(`${nn} é do sistema.`, `${nn} is a system name.`));
+        if (kind === 'variable' && (nn === PICTURE_ATTRIBUTE || nn in (m.parameters ?? {})))
+          return fail(tr(`"${nn}" já é usado por um atributo ou parâmetro.`, `"${nn}" is already used by an attribute or parameter.`));
         done = true;
-        onSet(nn);
+        onSet(nn, !names.includes(nn));
         return;
       }
       done = true;
-      sel.value = current || PICTURE_ATTRIBUTE;
+      if (onCancel) return onCancel();
+      sel.value = current;
       inp.replaceWith(sel);
     };
     inp.addEventListener('change', () => finish(true));
@@ -577,9 +618,12 @@ function targetSelect(m: Model, current: string, onSet: (name: string) => void, 
     inp.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') finish(false);
     });
-    sel.replaceWith(inp);
+    wrap.replaceChildren(inp);
     inp.focus();
-  });
+  };
+  sel.addEventListener('change', () => (sel.value === NEW ? askName() : onSet(sel.value, false)));
+  wrap.append(sel);
+  if (!current) queueMicrotask(askName);
   return wrap;
 }
 

@@ -18,7 +18,7 @@ const model = (value: unknown, variables?: Record<string, number>): Model =>
     variables,
     objects: [
       { id: 'Chegada', type: 'Criar', properties: { Intervalo: 1 }, position: { x: 0, y: 0 } },
-      { id: 'Pintar', type: 'Atribuir', properties: { Atribuicoes: [{ target: 'Figura', value }, ...(variables ? [{ target: 'n', value: 'n + 1' }] : [])] }, position: { x: 200, y: 0 } },
+      { id: 'Pintar', type: 'Atribuir', properties: { Atribuicoes: [{ kind: 'attribute', target: 'Figura', value }, ...(variables ? [{ kind: 'variable', target: 'n', value: 'n + 1' }] : [])] }, position: { x: 200, y: 0 } },
       { id: 'Saida', type: 'Eliminar', position: { x: 400, y: 0 } },
     ],
     links: [
@@ -69,5 +69,34 @@ describe('atributo Figura', () => {
 
   it('Figura é um nome conhecido nas expressões', () => {
     expect(knownNames(model(1)).values.has('Figura')).toBe(true);
+  });
+});
+
+describe('tipo de atribuição no Atribuir', () => {
+  const base = (list: unknown[], variables?: Record<string, number>) => {
+    const m = model(1, variables);
+    m.objects[1].properties = { Atribuicoes: list as never };
+    return m;
+  };
+  it('variável tem de existir; atributo não pode ter o nome de uma variável', () => {
+    expect(validateModel(base([{ kind: 'variable', target: 'x', value: 1 }]), BASE_LIBRARY).join()).toMatch(/variável global "x" não existe/);
+    expect(validateModel(base([{ kind: 'attribute', target: 'x', value: 1 }], { x: 0 }), BASE_LIBRARY).join()).toMatch(/"x" é uma variável global/);
+    expect(validateModel(base([{ kind: 'attribute', target: 'createTime', value: 1 }]), BASE_LIBRARY).join()).toMatch(/do sistema/);
+    expect(validateModel(base([{ kind: 'variable', target: 'x', value: 'x + 1' }], { x: 0 }), BASE_LIBRARY)).toEqual([]);
+  });
+  it('a variável é global e o atributo é de cada entidade', () => {
+    const m = base([{ kind: 'variable', target: 'total', value: 'total + 1' }, { kind: 'attribute', target: 'ordem', value: 'total' }], { total: 0 });
+    const sim = new Simulation(m, { seed: 1 });
+    sim.start(0);
+    sim.advanceTo(5.5);
+    expect((sim as unknown as { vars: Record<string, number> }).vars.total).toBe(6);
+  });
+  it('modelos antigos sem tipo continuam a funcionar', () => {
+    const m = base([{ target: 'total', value: 'total + 1' }, { target: 'ordem', value: 1 }], { total: 0 });
+    expect(validateModel(m, BASE_LIBRARY)).toEqual([]);
+    const sim = new Simulation(m, { seed: 1 });
+    sim.start(0);
+    sim.advanceTo(5.5);
+    expect((sim as unknown as { vars: Record<string, number> }).vars.total).toBe(6);
   });
 });

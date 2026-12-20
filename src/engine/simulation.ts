@@ -22,6 +22,7 @@ import {
   typeMap,
   validateModel,
   type Assignment,
+  assignmentKind,
   type Branch,
   type Link,
   type Model,
@@ -884,9 +885,8 @@ export class Simulation {
             } finally {
               this.currentSource = prevS;
             }
-            if (a.target in this.vars) this.vars[a.target] = v;
+            if (assignmentKind(a, this.model.variables) === 'variable') this.vars[a.target] = v;
             else if (ent) ent.states[a.target] = v;
-            else this.vars[a.target] = v;
           }
           break;
         }

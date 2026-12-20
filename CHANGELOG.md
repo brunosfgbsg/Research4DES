@@ -3,6 +3,14 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.2.1 · 2026-12-20
+
+Atribuir separa atributos de variáveis e o teclado deixa de esconder o campo em edição.
+
+- Bloco Atribuir: cada atribuição começa pelo tipo, **Atributo** (característica de cada entidade) ou **Variável** (valor global do modelo). A lista de nomes mostra só os do tipo escolhido: nos atributos, a Figura (sempre) e os atributos já usados, com "Novo atributo…"; nas variáveis, as variáveis globais, com "Nova variável…", que a cria também no separador Modelo (valor inicial 0).
+- Validação: uma variável usada no Atribuir tem de existir, um atributo não pode ter o nome de uma variável global e createTime e entityType não podem ser mudados. Os modelos antigos, sem tipo, continuam a funcionar como antes.
+- Teclado no iPhone e iPad: o campo em edição fica sempre à vista. Com o teclado aberto, o painel de Propriedades do iPhone ao alto ocupa a área acima do teclado, as janelas encolhem para essa área e, quando aparecem ou desaparecem campos (como "Novo atributo…" ou "Expressão…"), o campo com foco volta a ser mostrado.
+
 ## v0.2.0 · 2026-12-20
 
 Figura das entidades: cada entidade pode mudar de cor na animação.

@@ -135,8 +135,8 @@ export const WORKSHOP_MODEL: Model = {
   objects: [
     { id: 'Normais', type: 'Criar', properties: { TipoEntidade: 'Normal', Intervalo: 'EXPO(2)' }, position: { x: 0, y: -60 } },
     { id: 'Urgentes', type: 'Criar', properties: { TipoEntidade: 'Urgente', Intervalo: 'EXPO(6)' }, position: { x: 0, y: 80 } },
-    { id: 'MarcarNormal', type: 'Atribuir', properties: { Atribuicoes: [{ target: 'prioridade', value: 2 }] }, position: { x: 190, y: -60 } },
-    { id: 'MarcarUrgente', type: 'Atribuir', properties: { Atribuicoes: [{ target: 'prioridade', value: 1 }] }, position: { x: 190, y: 80 } },
+    { id: 'MarcarNormal', type: 'Atribuir', properties: { Atribuicoes: [{ kind: 'attribute', target: 'prioridade', value: 2 }] }, position: { x: 190, y: -60 } },
+    { id: 'MarcarUrgente', type: 'Atribuir', properties: { Atribuicoes: [{ kind: 'attribute', target: 'prioridade', value: 1 }] }, position: { x: 190, y: 80 } },
     {
       id: 'Reparacao',
       type: 'Processo',

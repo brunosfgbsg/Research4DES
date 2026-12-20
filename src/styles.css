@@ -308,6 +308,15 @@ input.is-param { color: var(--accent); font-weight: 600; }
 .row-item input { min-width: 0; }
 .row-item select { min-width: 0; width: 100%; }
 .target-pick { min-width: 0; display: flex; }
+.row-item.assign-item, .row-item.assign-item:has(> span) {
+  grid-template-columns: minmax(84px, auto) minmax(0, 1fr) auto; grid-template-areas: "kind name del" "eq val val";
+  padding-bottom: 8px; border-bottom: 1px dashed var(--border);
+}
+.assign-item .assign-kind { grid-area: kind; }
+.assign-item .assign-target { grid-area: name; }
+.assign-item > .icon-btn { grid-area: del; }
+.assign-item .assign-eq { grid-area: eq; justify-self: end; color: var(--muted); }
+.assign-item .assign-value { grid-area: val; }
 .target-pick > * { flex: 1; min-width: 0; }
 .picture-pick { display: flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; min-width: 0; }
 .picture-pick select { flex: 1; width: auto; }
@@ -749,4 +758,15 @@ html, body { overscroll-behavior: none; }
 @media (max-width: 900px) and (min-width: 761px) and (min-height: 501px) {
   .editor { grid-template-columns: 152px minmax(0, 1fr) auto; }
   .left { padding: 8px 10px; }
+}
+
+/* ---- v0.2.1: teclado no ecrã (keyboardSafe.ts) — o campo em edição fica sempre à vista ---- */
+.kb-open :is(.right, .left, .modal-body, .settings, .study-view, .te-side, .te-main, .fx-pop, .chart-modal-box):has(:focus) { padding-bottom: calc(100lvh - var(--vv-h, 100lvh) + 24px); }
+.kb-open .dlg, .kb-open .settings-overlay, .kb-open .chart-modal { top: var(--vv-top, 0px); bottom: auto; height: var(--vv-h, 100dvh); }
+.kb-open .dlg .modal-box { max-height: calc(var(--vv-h, 100dvh) - 24px); }
+.kb-open .modal { max-height: calc(var(--vv-h, 100dvh) - 16px); }
+.kb-open .fx-pop { top: calc(var(--vv-top, 0px) + var(--vv-h, 100dvh) / 2); max-height: calc(var(--vv-h, 100dvh) - 16px); }
+@media (max-width: 760px) {
+  /* iPhone ao alto: o painel de propriedades passa a ocupar a área acima do teclado */
+  .kb-open .right:has(:focus) { position: fixed; left: 0; right: 0; top: var(--vv-top, 0px); height: var(--vv-h, 50dvh); max-height: none; z-index: 70; box-shadow: var(--shadow); }
 }

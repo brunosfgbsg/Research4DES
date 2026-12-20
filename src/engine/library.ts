@@ -234,7 +234,7 @@ export const FLOW_BLOCKS: ObjectTypeDef[] = [
     icon: '=',
     group: 'fluxo',
     description: 'Calcula valores de variáveis globais e de atributos da entidade.',
-    properties: { Atribuicoes: { default: [{ target: 'Atributo1', value: 1 }], kind: 'assignments', label: 'Atribuições' } },
+    properties: { Atribuicoes: { default: [{ kind: 'attribute', target: 'Atributo1', value: 1 }], kind: 'assignments', label: 'Atribuições' } },
     processes: { OnEntered: [{ step: 'assignList', from: { prop: 'Atribuicoes' } }, { step: 'transfer' }] },
   },
   {

@@ -51,11 +51,25 @@ export interface Branch {
   value: ValueExpr;
 }
 
-/** Atribuição do bloco Atribuir: alvo (variável ou atributo) e expressão. */
+/** Tipo de atribuição: atributo da entidade (característica de cada entidade) ou variável global do modelo. */
+export type AssignmentKind = 'attribute' | 'variable';
+
+/** Atribuição do bloco Atribuir: tipo, alvo (atributo ou variável) e expressão. */
 export interface Assignment {
+  /** Sem tipo (modelos antigos): é variável se houver uma variável global com esse nome. */
+  kind?: AssignmentKind;
   target: string;
   value: ValueExpr;
 }
+
+/** Tipo efetivo de uma atribuição. */
+export function assignmentKind(a: Assignment, variables: Record<string, unknown> | undefined): AssignmentKind {
+  if (a.kind === 'attribute' || a.kind === 'variable') return a.kind;
+  return variables && a.target in variables ? 'variable' : 'attribute';
+}
+
+/** Nomes que não podem ser alvo de um Atribuir (são do sistema). */
+export const RESERVED_ATTRIBUTES = ['createTime', 'entityType'];
 
 /** Valor guardado numa propriedade. */
 export type PropValue = ValueExpr | Branch[] | Assignment[];
@@ -413,6 +427,14 @@ export function validateModel(model: Model, library: ObjectTypeDef[]): string[] 
       } else if (def.kind === 'assignments' && Array.isArray(v)) {
         for (const a of v as Assignment[]) {
           if (!a.target) errors.push(`${where}: há uma atribuição sem alvo`);
+          else if (assignmentKind(a, model.variables) === 'variable') {
+            if (!(a.target in (model.variables ?? {})))
+              errors.push(`${where}: a variável global "${a.target}" não existe (crie-a no separador Modelo ou escolha Atributo)`);
+          } else {
+            if (a.target in (model.variables ?? {}))
+              errors.push(`${where}: "${a.target}" é uma variável global; um atributo da entidade tem de ter outro nome`);
+            if (RESERVED_ATTRIBUTES.includes(a.target)) errors.push(`${where}: ${a.target} é do sistema e não pode ser mudado`);
+          }
           checkValue(a.value, `${where}, ${a.target}`, known, errors);
         }
       } else if (!def.kind || !TEXT_KINDS.includes(def.kind)) {
