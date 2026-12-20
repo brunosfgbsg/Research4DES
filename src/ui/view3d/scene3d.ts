@@ -157,6 +157,7 @@ export function create3DView(store: EditorStore, onMessage: (msg: string, isErro
     <div class="view3d-bar">
       <button type="button" class="btn" data-a="play" title="Reproduzir / pausa (espaço)">▶</button>
       <button type="button" class="btn" data-a="reset" title="Recomeçar">⟲</button>
+      <button type="button" class="btn" data-a="frame" title="Ajustar a vista ao modelo">⤢</button>
       <label class="speed">Velocidade
         <select data-a="speed">
           <option value="0.5">0,5×</option><option value="1">1×</option><option value="2" selected>2×</option>
@@ -532,6 +533,7 @@ export function create3DView(store: EditorStore, onMessage: (msg: string, isErro
     animator.playing = !animator.playing;
     updatePlay();
   });
+  el.querySelector('[data-a=frame]')!.addEventListener('click', () => frameCamera());
   el.querySelector('[data-a=reset]')!.addEventListener('click', () => {
     animator.reset(clone(store.model));
     placeEntities();

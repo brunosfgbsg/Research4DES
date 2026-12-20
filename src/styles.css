@@ -663,3 +663,83 @@ html, body, #app { height: 100dvh; }
 .study-head .icon-btn { width: 40px; height: 40px; font-size: 18px; }
 .study-full .study-view { position: static; inset: auto; flex: 1; min-height: 0; overflow: auto; padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
 html, body { touch-action: pan-x pan-y; }
+
+/* ---------- Sem zoom nem deslocamentos desnecessários (v0.1.9) ---------- */
+html, body { overscroll-behavior: none; }
+.modal-body, .settings, .study-view, .right, .left, .te-side, .te-main, .flow-log, .fx-pop, .chart-modal-box { overscroll-behavior: contain; }
+/* barra de cima: Ficheiro ▾ junta Novo/Abrir/Guardar/Modelos/Exemplos; se não couber, passa para outra linha em vez de deslizar */
+.toolbar { flex-wrap: wrap; overflow: visible; row-gap: 6px; }
+.menu-wrap { position: relative; flex: none; }
+.menu { position: absolute; top: calc(100% + 4px); left: 0; z-index: 60; min-width: 230px; display: grid; padding: 4px;
+  background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); }
+.menu button { text-align: left; padding: 8px 12px; border: 0; border-radius: 6px; background: none; color: var(--text); font: inherit; font-size: 14px; cursor: pointer; white-space: nowrap; }
+.menu button:hover, .menu button:focus-visible { background: var(--bg); color: var(--accent); outline: none; }
+.menu-title { margin: 4px 0 0; padding: 8px 12px 2px; border-top: 1px solid var(--border); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+/* paleta mais compacta: cabe toda na coluna sem deslocar */
+.palette > h3 { margin-bottom: 8px; line-height: 1.3; }
+.palette-item { padding: 4px 8px; margin-bottom: 4px; gap: 6px; font-size: 13.5px; line-height: 1.3; min-height: 30px; min-width: 0; }
+.palette-item > span:last-child { min-width: 0; }
+.palette-item .swatch { height: 18px; flex: none; }
+.pal-icon { flex: none; width: 18px; font-size: 14px; }
+.pal-group summary { margin: 8px 0 4px; }
+.left { overflow-x: hidden; }
+@media (max-height: 820px) { .palette > p { display: none; } }
+/* separadores das Experiências: em ecrãs estreitos passam a duas linhas em vez de deslizar */
+@media (max-width: 760px) {
+  .exp-tabs { flex-wrap: wrap; overflow: visible; }
+  .exp-tabs button { flex: 1 1 auto; padding: 8px 8px; }
+  .toolbar .btn { padding: 5px 9px; }
+  .toolbar .sep { display: none; }
+  .palette-item { margin: 0; }
+}
+@media (max-width: 760px) {
+  .left { overflow-x: auto; overflow-y: hidden; }
+}
+@media (max-width: 760px) {
+  /* no telemóvel o ⤢ da tela e do 3D faz o mesmo que "Ajustar vista" */
+  .toolbar [data-act=fit] { display: none; }
+  .toolbar { padding: 6px 8px; gap: 5px; }
+}
+/* telemóvel deitado: paleta em coluna à esquerda e painel à direita, sem faixa por cima da tela */
+@media (max-height: 500px) and (orientation: landscape) {
+  .editor { grid-template-columns: 132px minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr); }
+  .left { overflow-x: hidden; overflow-y: auto; border-bottom: 0; border-right: 1px solid var(--border); padding: 6px; }
+  .palette { display: block; }
+  .palette > h3, .palette > p { display: none; }
+  .pal-group { display: block; }
+  .pal-group summary { display: list-item; }
+  .palette-item { margin: 0 0 4px; padding: 3px 6px; min-height: 28px; }
+  .right { border-top: 0; border-left: 1px solid var(--border); }
+  .toolbar { flex-wrap: nowrap; }
+  .toolbar .btn { padding: 4px 8px; font-size: 13px; }
+  .toolbar .sep { display: none; }
+  .menu { grid-auto-flow: column; grid-template-rows: repeat(6, auto); }
+  .menu-title { border-top: 0; }
+}
+.study-cols { grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr)); }
+@media (max-height: 500px) and (orientation: landscape) {
+  .flow-panel { top: 8px; bottom: max(8px, env(safe-area-inset-bottom)); right: max(8px, env(safe-area-inset-right)); left: auto; width: min(360px, 48vw); height: auto; }
+  .canvas-wrap.flow-on .zoom-bar { right: calc(min(360px, 48vw) + 20px); }
+}
+@media (max-width: 760px) {
+  .exp-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; }
+  .exp-tabs button { padding: 7px 4px; font-size: 12.5px; line-height: 1.25; white-space: normal; text-align: center; }
+}
+.param-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.param-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 420px) { .study-card .param-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 420px) {
+  .toolbar .btn { padding: 4px 7px; font-size: 13px; }
+  .toolbar [data-act=help] .lbl { display: none; }
+  .exp-tabs { grid-template-columns: repeat(4, auto); justify-content: space-between; }
+  .exp-tabs button { padding: 6px 3px; font-size: 12px; }
+}
+@media (max-width: 900px) {
+  .toolbar .sep { display: none; }
+  .toolbar [data-act=help] .lbl { display: none; }
+}
+@media (max-width: 760px) { .palette-item > span:last-child { white-space: nowrap; } }
+@media (max-width: 900px) and (min-width: 761px) and (min-height: 501px) {
+  .editor { grid-template-columns: 152px minmax(0, 1fr) auto; }
+  .left { padding: 8px 10px; }
+}

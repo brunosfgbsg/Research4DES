@@ -3,6 +3,20 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.1.9 · 2026-12-20
+
+Sem zoom nem deslocamentos desnecessários: a app comporta-se como uma aplicação, com zoom só nos modelos.
+
+- O zoom só existe na tela do fluxo e na vista 3D. Fora delas, a pinça do trackpad (⌘/Ctrl + roda), os gestos do iPad/iPhone e o ⌘/Ctrl + − = 0 nunca aumentam a página, nem por cima da barra de zoom ou da barra do 3D. Na tela do fluxo, ⌘/Ctrl + e ⌘/Ctrl − aproximam e afastam, e ⌘/Ctrl 0 volta aos 100%.
+- A página deixou de "saltar" (efeito elástico) ao chegar ao fim de um painel no iPhone e iPad.
+- Barra de cima: Novo, Abrir, Guardar, Modelos e Exemplos passaram para o menu **Ficheiro ▾**. A barra já não desliza para o lado: no computador e no iPad cabe numa linha; no iPhone usa duas linhas (o "Ajustar vista" fica no ⤢ da tela e da vista 3D, e a Ajuda passa a "?").
+- Vista 3D: novo botão ⤢ para ajustar a vista ao modelo.
+- Paleta de blocos mais compacta: no computador e no iPad cabe toda na coluna sem deslocar; no iPad ao alto a coluna é um pouco mais larga para os nomes não ficarem cortados.
+- iPhone deitado: a paleta volta a ficar em coluna à esquerda (estava partida) e o painel do Verificar fluxo fica à direita com altura útil.
+- Experiências: no iPhone os separadores ficam em duas linhas em vez de deslizarem para o lado.
+- Otimização: no iPhone SE os campos já não saem da largura do ecrã.
+- Continuam a deslizar só as listas cujo conteúdo é maior do que o ecrã (resultados, propriedades, ajuda, Definições) e a faixa de blocos do iPhone ao alto.
+
 ## v0.1.8 · 2026-12-19
 
 - Em todos os campos editáveis (blocos, modelo, Definições, Experiências, Otimização, janelas e expressões), tocar para editar seleciona logo o conteúdo todo, para escrever por cima mais depressa.

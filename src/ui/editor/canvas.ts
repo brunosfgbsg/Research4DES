@@ -61,6 +61,8 @@ const DIR: Record<Side, [number, number]> = { right: [1, 0], top: [0, -1], botto
 export interface Canvas {
   element: HTMLElement;
   fit(): void;
+  /** Zoom pelo teclado. */
+  zoomStep(k: 'in' | 'out' | 'reset'): void;
   /** Converte coordenadas do ecrã em coordenadas do modelo. */
   toWorld(clientX: number, clientY: number): { x: number; y: number };
   /** O ponto do ecrã está sobre a tela visível? */
@@ -846,5 +848,10 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
   // impedir o zoom da página inteira no iPad/iPhone durante a pinça na tela
   wrap.addEventListener('gesturestart', (e) => e.preventDefault());
 
-  return { element: wrap, fit, toWorld, isOver, place, hoverDrop: (x?: number, y?: number) => hoverDrop(x, y), setFlowOverlay };
+  /** Zoom pelo teclado (⌘/Ctrl + − 0), à volta do centro da tela. */
+  function zoomStep(k: 'in' | 'out' | 'reset'): void {
+    const r = root.getBoundingClientRect();
+    zoomAt(r.width / 2, r.height / 2, k === 'reset' ? 1 : zoom * (k === 'in' ? 1.25 : 0.8));
+  }
+  return { element: wrap, fit, zoomStep, toWorld, isOver, place, hoverDrop: (x?: number, y?: number) => hoverDrop(x, y), setFlowOverlay };
 }

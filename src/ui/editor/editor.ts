@@ -23,14 +23,17 @@ export function mountEditor(root: HTMLElement): EditorStore {
 
   root.innerHTML = `
     <div class="toolbar">
-      <button type="button" class="btn" data-act="new">Novo</button>
-      <button type="button" class="btn" data-act="open">Abrir…</button>
-      <button type="button" class="btn" data-act="save">Guardar</button>
-      <button type="button" class="btn" data-act="models">Modelos…</button>
-      <select class="btn" data-act="example" aria-label="Exemplos">
-        <option value="">Exemplos…</option>
-        ${EXAMPLE_MODELS.map((m, i) => `<option value="${i}">${esc(m.name)}</option>`).join('')}
-      </select>
+      <div class="menu-wrap">
+        <button type="button" class="btn" data-act="file" aria-haspopup="menu" aria-expanded="false">${tr('Ficheiro', 'File')} ▾</button>
+        <div class="menu" role="menu" hidden>
+          <button type="button" role="menuitem" data-act="new">Novo</button>
+          <button type="button" role="menuitem" data-act="open">Abrir…</button>
+          <button type="button" role="menuitem" data-act="save">Guardar</button>
+          <button type="button" role="menuitem" data-act="models">Modelos…</button>
+          <div class="menu-title">${tr('Exemplos', 'Examples')}</div>
+          ${EXAMPLE_MODELS.map((m, i) => `<button type="button" role="menuitem" data-example="${i}">${esc(m.name)}</button>`).join('')}
+        </div>
+      </div>
       <span class="sep"></span>
       <button type="button" class="btn" data-act="undo" title="Desfazer (⌘Z)">↶</button>
       <button type="button" class="btn" data-act="redo" title="Refazer (⇧⌘Z)">↷</button>
@@ -40,7 +43,7 @@ export function mountEditor(root: HTMLElement): EditorStore {
       <button type="button" class="btn primary" data-act="run">▶ ${tr('Correr', 'Run')}</button>
       <button type="button" class="btn exp" data-act="experiments">${tr('Experiências', 'Experiments')}</button>
       <button type="button" class="btn study" data-view="study" title="${tr('Otimização por simulação: desenho de experiências, kriging e seleção do melhor (KN / OCBA)', 'Simulation optimization: design of experiments, kriging and selection of the best (KN / OCBA)')}">${tr('Otimização', 'Optimization')}</button>
-      <button type="button" class="btn" data-act="help">? Ajuda</button>
+      <button type="button" class="btn" data-act="help" title="${tr('Ajuda', 'Help')}">?<span class="lbl"> ${tr('Ajuda', 'Help')}</span></button>
       <span class="toast" aria-live="polite"></span>
       <span class="model-name"></span>
       <input type="file" accept=".json,application/json" hidden>
@@ -150,9 +153,17 @@ export function mountEditor(root: HTMLElement): EditorStore {
   syncPanel();
 
   // Zoom só nos modelos (tela do fluxo e vista 3D): na página, nas janelas e nos painéis não há zoom
-  const zoomable = (t: EventTarget | null) => t instanceof Element && !!t.closest('.canvas-wrap, .view3d');
-  document.addEventListener('wheel', (e) => { if (e.ctrlKey && !zoomable(e.target)) e.preventDefault(); }, { passive: false });
+  // a pinça do trackpad chega como roda com ctrl: fora dos modelos nunca faz zoom à página; dentro, a tela e o 3D tratam dela
+  document.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
   for (const n of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(n, (e) => e.preventDefault());
+  // ⌘/Ctrl + − = 0 não aumentam a página: na tela do fluxo aproximam, afastam ou repõem 100%
+  document.addEventListener('keydown', (e) => {
+    if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+    const k = e.key === '+' || e.key === '=' ? 'in' : e.key === '-' || e.key === '_' ? 'out' : e.key === '0' ? 'reset' : null;
+    if (!k) return;
+    e.preventDefault();
+    if (!canvas.element.hidden && studyFull.hidden && !document.querySelector('.dlg:not(:has(.checkdlg)), .modal-overlay')) canvas.zoomStep(k);
+  });
 
   // Barra de ferramentas
   const fileInput = root.querySelector<HTMLInputElement>('input[type=file]')!;
@@ -180,16 +191,27 @@ export function mountEditor(root: HTMLElement): EditorStore {
     const name = full.name.replace(/[^\p{L}\p{N}_-]+/gu, '_') || 'modelo';
     download(`${name}.r4des.json`, JSON.stringify(full, null, 2));
   });
-  const ex = root.querySelector<HTMLSelectElement>('[data-act=example]')!;
-  ex.addEventListener('change', () => {
-    const m = EXAMPLE_MODELS[Number(ex.value)];
-    ex.value = '';
+  // Menu Ficheiro: Novo, Abrir, Guardar, Modelos e Exemplos (em vez de botões soltos que não cabiam na barra)
+  const fileBtn = btn('file');
+  const menu = root.querySelector<HTMLElement>('.menu')!;
+  const setMenu = (open: boolean) => {
+    menu.hidden = !open;
+    fileBtn.setAttribute('aria-expanded', String(open));
+  };
+  fileBtn.addEventListener('click', (e) => (e.stopPropagation(), setMenu(menu.hidden)));
+  menu.addEventListener('click', () => setMenu(false));
+  document.addEventListener('pointerdown', (e) => {
+    if (!menu.hidden && !(e.target as Element).closest?.('.menu-wrap')) setMenu(false);
+  }, true);
+  document.addEventListener('keydown', (e) => e.key === 'Escape' && setMenu(false));
+  menu.querySelectorAll<HTMLButtonElement>('[data-example]').forEach((b) => b.addEventListener('click', () => {
+    const m = EXAMPLE_MODELS[Number(b.dataset.example)];
     if (!m) return;
     store.load(m);
     canvas.fit();
     if (!view3d.element.hidden) view3d.frame();
     message(`Exemplo carregado: ${m.name}`);
-  });
+  }));
   btn('models').addEventListener('click', () => (toRoot(), openModels(store, () => canvas.fit(), message)));
   btn('check').addEventListener('click', () => (toRoot(), openFlowCheck(store, canvas, () => showView('flow'))));
   btn('experiments').addEventListener('click', () => (toRoot(), openExperiments(store)));
