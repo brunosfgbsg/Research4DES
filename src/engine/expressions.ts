@@ -79,19 +79,38 @@ const ARITY: Record<string, [number, number]> = {
 
 export class ExprError extends Error {}
 
+/** Nomes das funções conhecidas, indexados em minúsculas: Round, ROUND e round são a mesma função. */
+const FUNC_NAMES = new Map(
+  [...Object.keys(ARITY), ...QUEUE_FUNCS, ...RESOURCE_FUNCS].map((f) => [f.toLowerCase(), f] as const),
+);
+
 // ---------- análise ----------
 
 function tokenize(src: string): string[] {
-  const re = /\s*(\d+(?:[.,]\d+)?(?:[eE][-+]?\d+)?|'[^']*'|"[^"]*"|[A-Za-zÀ-ÿ_][\wÀ-ÿ]*|==|!=|<=|>=|&&|\|\||[-+*/^%(),<>!])/y;
+  const re = /\s*(\d+(?:\.\d+)?(?:[eE][-+]?\d+)?|'[^']*'|"[^"]*"|[A-Za-zÀ-ÿ_][\wÀ-ÿ]*|==|!=|<=|>=|&&|\|\||[-+*/^%(),<>!])/y;
   const out: string[] = [];
+  // pilha de parênteses: true = parênteses de uma função (aí a vírgula separa argumentos)
+  const parens: boolean[] = [];
   let pos = 0;
   while (pos < src.length) {
     if (/^\s*$/.test(src.slice(pos))) break;
     re.lastIndex = pos;
     const m = re.exec(src);
     if (!m) throw new ExprError(`Carácter inesperado em "${src.slice(pos).trim().slice(0, 10)}"`);
-    out.push(m[1]);
+    const t = m[1];
+    if (t === '(') parens.push(out.length > 0 && /^[A-Za-zÀ-ÿ_]/.test(out[out.length - 1]));
+    if (t === ')') parens.pop();
     pos = re.lastIndex;
+    // fora dos argumentos de uma função, "1,5" é o número decimal 1.5 (vírgula portuguesa)
+    if (/^\d+$/.test(t) && !parens[parens.length - 1]) {
+      const dec = /^,(\d+)/.exec(src.slice(pos));
+      if (dec) {
+        out.push(`${t}.${dec[1]}`);
+        pos += dec[0].length;
+        continue;
+      }
+    }
+    out.push(t);
   }
   return out;
 }
@@ -114,7 +133,7 @@ export function parse(src: string): Node {
   function primary(): Node {
     const t = next();
     if (t === undefined) throw new ExprError('Expressão incompleta');
-    if (/^\d/.test(t)) return { t: 'num', v: Number(t.replace(',', '.')) };
+    if (/^\d/.test(t)) return { t: 'num', v: Number(t) };
     if (t[0] === "'" || t[0] === '"') return { t: 'str', v: t.slice(1, -1) };
     if (t === '(') {
       const e = expr(0);
@@ -135,7 +154,9 @@ export function parse(src: string): Node {
           }
         }
         expect(')');
-        return { t: 'call', fn: t, args };
+        const fn = FUNC_NAMES.get(t.toLowerCase());
+        if (!fn) throw new ExprError(`Função desconhecida ${t}`);
+        return { t: 'call', fn, args };
       }
       return { t: 'id', v: t };
     }

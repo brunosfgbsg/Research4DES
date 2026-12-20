@@ -26,6 +26,18 @@ describe('expressões', () => {
     expect(ev('7 % 3')).toBe(1);
     expect(ev('1,5 + 1')).toBe(2.5);
   });
+  it('vírgula dentro de uma função separa argumentos; nomes de funções sem distinção de maiúsculas', () => {
+    for (let i = 0; i < 50; i++) {
+      const x = ev('Round(Unif(150,250))') as number;
+      expect(Number.isInteger(x)).toBe(true);
+      expect(x).toBeGreaterThanOrEqual(150);
+      expect(x).toBeLessThanOrEqual(250);
+    }
+    expect(ev('MAX(1,5)')).toBe(5);
+    expect(ev('max(1,5 , 2)')).toBe(5);
+    expect(ev('(1,5) * 2')).toBe(3);
+    expect(() => compile('Foo(1)')).toThrow(/desconhecida/);
+  });
   it('comparações, lógica e if', () => {
     expect(ev('3 > 2 and not (1 == 2)')).toBe(1);
     expect(ev('0 or 0')).toBe(0);

@@ -164,6 +164,24 @@ describe('Juntar e Separar', () => {
     expect(r['K.Destruidas']).toBe(2 * r['O.Destruidas']);
     expect(r['S.Criadas']).toBe(r['K.Destruidas']);
   });
+
+  it('Duplicar com Round(Unif(150,250)) cópias não pára', () => {
+    const r = run(
+      model(
+        [
+          { id: 'C', type: 'Criar', properties: { Intervalo: 10, PrimeiraChegada: 5 } },
+          { id: 'S', type: 'Separar', properties: { Acao: 'Duplicar', Copias: 'Round(Unif(150,250))' } },
+          { id: 'O', type: 'Eliminar' },
+          { id: 'K', type: 'Eliminar' },
+        ],
+        [{ from: 'C', to: 'S' }, { from: 'S', fromPort: 'Original', to: 'O' }, { from: 'S', fromPort: 'Copias', to: 'K' }],
+      ),
+      1000,
+    );
+    expect(r['C.Criadas']).toBe(100); // 5, 15, …, 995
+    expect(r['K.Destruidas'] / r['O.Destruidas']).toBeGreaterThan(150);
+    expect(r['K.Destruidas'] / r['O.Destruidas']).toBeLessThan(250);
+  });
 });
 
 describe('Sincronizar', () => {

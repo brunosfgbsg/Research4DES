@@ -12,7 +12,7 @@
  * mesmo formato, como dados, tal como os tipos do utilizador.
  */
 import type { DistSpec } from './distributions';
-import { references } from './expressions';
+import { compile, references } from './expressions';
 
 import { flattenModel, subprocessErrors } from './subprocess';
 import { PICTURE_ATTRIBUTE } from './pictures';
@@ -582,6 +582,7 @@ function checkValue(v: unknown, where: string, known: KnownNames, errors: string
   if (typeof v === 'string') {
     try {
       const r = references(v);
+      compile(v); // apanha funções desconhecidas e número de argumentos errado
       for (const n of r.names) if (!known.values.has(n)) errors.push(`${where}: nome desconhecido "${n}" na expressão ${v}`);
       for (const q of r.queues) if (!known.queues.has(q)) errors.push(`${where}: fila desconhecida ${q}`);
       for (const res of r.resources) if (!known.resources.has(res)) errors.push(`${where}: recurso desconhecido ${res}`);

@@ -23,9 +23,13 @@ class Stop extends Error {}
 export function runFlowTrace(model: Model, opts: { until?: number; seed?: number; maxEntities?: number; maxSteps?: number } = {}): FlowTrace {
   const until = opts.until ?? 1e9;
   const maxEntities = opts.maxEntities ?? 30;
-  const maxSteps = opts.maxSteps ?? 4000;
+  const maxSteps = opts.maxSteps ?? 20000;
   const steps: FlowStep[] = [];
-  const ids = flattenModel(model).objects.map((o) => o.id);
+  const flat = flattenModel(model).objects;
+  const ids = flat.map((o) => o.id);
+  // O limite de entidades conta só as chegadas: as cópias e as entidades de um lote desfeito
+  // (Separar) não são entidades novas a entrar no sistema.
+  const notArrivals = new Set(flat.filter((o) => o.type === 'Separar').map((o) => o.id));
   const origin = flatOrigins(model);
   const root = (id: string) => origin.get(id) ?? id;
   let created = 0;
@@ -47,7 +51,7 @@ export function runFlowTrace(model: Model, opts: { until?: number; seed?: number
     sim = new Simulation(model, {
       seed: opts.seed ?? 1,
       trace: (e) => {
-        if (e.kind === 'create' && e.entity !== undefined) {
+        if (e.kind === 'create' && e.entity !== undefined && !notArrivals.has(e.object)) {
           created++;
           if (created > maxEntities) {
             truncated = true;

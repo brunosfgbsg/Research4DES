@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { entitiesAt, runFlowTrace } from '../src/app/flowTrace';
-import { BANK_MODEL, EXAMPLE_MODELS } from '../src/engine';
+import { BANK_MODEL, EXAMPLE_MODELS, type Model } from '../src/engine';
 
 describe('verificar fluxo: reprodução', () => {
   it('guarda filas e recursos em cada passo', () => {
@@ -17,6 +17,22 @@ describe('verificar fluxo: reprodução', () => {
     expect([...ents.values()].some((e) => e.status === 'gone')).toBe(true);
     const created = new Set(t.steps.filter((s) => s.kind === 'create').map((s) => s.entity));
     expect(created.size).toBe(20);
+  });
+
+  it('as cópias do Separar não contam para o limite de entidades', () => {
+    const m: Model = {
+      format: 'research4des-model', formatVersion: 1, name: 't',
+      objects: [
+        { id: 'C', type: 'Criar', properties: { Intervalo: 10 } },
+        { id: 'S', type: 'Separar', properties: { Acao: 'Duplicar', Copias: 'Round(Unif(150,250))' } },
+        { id: 'E', type: 'Eliminar' },
+      ],
+      links: [{ from: 'C', to: 'S' }, { from: 'S', fromPort: 'Original', to: 'E' }, { from: 'S', fromPort: 'Copias', to: 'E' }],
+    };
+    const t = runFlowTrace(m, { maxEntities: 3 });
+    expect(t.error).toBeUndefined();
+    expect(t.steps.filter((s) => s.kind === 'create' && s.object === 'C').length).toBe(3);
+    expect(t.steps.filter((s) => s.kind === 'create' && s.object === 'S').length).toBeGreaterThanOrEqual(450);
   });
 
   it('corre todos os exemplos sem erro', () => {

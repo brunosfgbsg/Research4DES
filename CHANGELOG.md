@@ -3,6 +3,15 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.2.2 · 2026-12-20
+
+Correções nos blocos Criar e Separar.
+
+- Bloco Criar: sai a propriedade "Tamanho do lote" (cada chegada cria uma entidade). Fica a **Primeira chegada**, o instante da primeira chegada, que o bloco passa também a mostrar na tela quando não é 0. Num modelo antigo com tamanho do lote, esse valor deixa de ser usado.
+- Expressões: dentro de uma função, a vírgula separa sempre os argumentos, por isso `Unif(150,250)` é um sorteio entre 150 e 250 (antes era lido como `Unif(150.250)` e dava erro). Fora das funções, `1,5` continua a ser 1.5.
+- Expressões: os nomes das funções não distinguem maiúsculas de minúsculas (`Round`, `ROUND` e `round` são a mesma função). Uma função desconhecida ou com argumentos a mais ou a menos passa a ser apontada na validação, antes de correr.
+- Verificar fluxo: o limite de 30 entidades conta só as chegadas; as cópias e as entidades de um lote desfeito pelo Separar já não fazem parar a verificação ao fim de 30. O limite de passos sobe de 4000 para 20000.
+
 ## v0.2.1 · 2026-12-20
 
 Atribuir separa atributos de variáveis e o teclado deixa de esconder o campo em edição.
