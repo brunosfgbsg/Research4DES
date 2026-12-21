@@ -15,6 +15,7 @@ import { createPalette } from './palette';
 import { createParametersPanel } from './parametersPanel';
 import { createModelInfo } from './modelInfo';
 import { tr } from '../../app/i18n';
+import { loadSettings, SETTINGS_CHANGED } from '../../app/settings';
 import { createRunPanel } from './runPanel';
 import { createStudyView } from './studyView';
 
@@ -118,12 +119,14 @@ export function mountEditor(root: HTMLElement): EditorStore {
   root.querySelector('[data-body=params]')!.append(createModelInfo(store, message), createParametersPanel(store, message));
   const runPanel = createRunPanel(store);
 
-  // Painel da direita: só aparece quando há um bloco ou ligação selecionado (Propriedades) ou quando
-  // se toca em "Modelo" (propriedades do modelo). Tocar numa zona vazia fecha-o.
+  // Painel da direita. Com "Esconder o painel automaticamente" (Definições, ligado por omissão) só
+  // aparece quando há um bloco ou ligação selecionado (Propriedades) ou quando se toca em "Modelo";
+  // tocar numa zona vazia fecha-o. Desligado, fica aberto (Propriedades ou Modelo) até se tocar no ✕.
   const right = root.querySelector<HTMLElement>('.right')!;
   const modelBtn = root.querySelector<HTMLButtonElement>('[data-model-btn]')!;
   const panelTitle = root.querySelector<HTMLElement>('[data-panel-title]')!;
-  let modelOpen = false;
+  let autoHide = loadSettings().autoHidePanel;
+  let modelOpen = !autoHide;
   const syncPanel = () => {
     const showProps = !!store.selection;
     const showModel = !showProps && modelOpen;
@@ -133,22 +136,29 @@ export function mountEditor(root: HTMLElement): EditorStore {
     modelBtn.classList.toggle('active', showModel);
   };
   store.subscribe(() => {
-    if (store.selection) modelOpen = false;
+    // sem esconder automático, ao largar a seleção o painel continua aberto com o Modelo
+    if (store.selection) modelOpen = !autoHide;
     syncPanel();
   });
   store.onEmptyTap(() => {
-    modelOpen = false;
+    if (autoHide) modelOpen = false;
+    syncPanel();
+  });
+  window.addEventListener(SETTINGS_CHANGED, () => {
+    autoHide = loadSettings().autoHidePanel;
+    modelOpen = !autoHide;
     syncPanel();
   });
   modelBtn.addEventListener('click', () => {
-    modelOpen = !modelOpen;
-    if (modelOpen && store.selection) store.select(null);
-    else syncPanel();
+    const showingModel = !store.selection && modelOpen;
+    modelOpen = !showingModel;
+    if (store.selection) store.select(null);
+    syncPanel();
   });
   root.querySelector('[data-panel-close]')!.addEventListener('click', () => {
     modelOpen = false;
     if (store.selection) store.select(null);
-    else syncPanel();
+    syncPanel();
   });
   syncPanel();
 

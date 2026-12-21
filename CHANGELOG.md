@@ -3,6 +3,10 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.2.9 · 2026-12-21
+
+- Definições › Editor: nova opção "Esconder o painel de propriedades automaticamente" (ligada por omissão, como até agora). Desligada, o painel da direita fica sempre aberto: mostra as Propriedades do bloco ou ligação selecionado e, quando nada está selecionado, o Modelo. Tocar numa zona vazia já não o fecha; fecha-se no ✕ e volta a abrir ao selecionar um bloco ou tocar em "Modelo". A mudança tem efeito logo, sem recarregar.
+
 ## v0.2.8 · 2026-12-21
 
 - Correr: quando nenhuma entidade sai nem fica no sistema depois do aquecimento, aparece um aviso a laranja. Acontece, por exemplo, com um Criar com "Máximo de chegadas" pequeno: as entidades entram e saem todas antes do fim do aquecimento (por omissão 1000) e, como as estatísticas recomeçam nesse instante, ficam todas a zero. O aviso sugere pôr o aquecimento a 0.

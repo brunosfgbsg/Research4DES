@@ -1,4 +1,4 @@
-import { applyTheme, saveSettings, type Settings, type Theme } from '../app/settings';
+import { applyTheme, saveSettings, SETTINGS_CHANGED, type Settings, type Theme } from '../app/settings';
 import { applyUpdate, checkForUpdates } from '../app/updates';
 import { APP_VERSION, BUILD_TIME } from '../app/version';
 import { locale, tr } from '../app/i18n';
@@ -53,6 +53,10 @@ export function createSettingsPanel(settings: Settings): SettingsPanel {
         <label class="row check">
           <input type="checkbox" id="set-autolink" />
           <span><strong>${tr('Ligação automática', 'Automatic connection')}</strong><small>${tr('Um bloco novo liga a entrada à saída livre de um bloco existente e a saída à entrada livre do bloco mais próximo.', 'A new block connects its input to a free output of an existing block and its output to the free input of the nearest block.')}</small></span>
+        </label>
+        <label class="row check">
+          <input type="checkbox" id="set-autohide" />
+          <span><strong>${tr('Esconder o painel de propriedades automaticamente', 'Hide the properties panel automatically')}</strong><small>${tr('O painel só aparece com um bloco ou ligação selecionado e fecha ao tocar numa zona vazia. Desligado, fica sempre aberto (mostra o Modelo quando nada está selecionado) e fecha-se no ✕.', 'The panel only shows with a block or connection selected and closes when tapping an empty area. Off, it stays open (showing the Model when nothing is selected) and closes with ✕.')}</small></span>
         </label>
         <label class="row check">
           <input type="checkbox" id="set-highlight" />
@@ -113,6 +117,13 @@ export function createSettingsPanel(settings: Settings): SettingsPanel {
   linkChk.addEventListener('change', () => {
     settings.autoLink = linkChk.checked;
     saveSettings(settings);
+  });
+  const hideChk = el.querySelector<HTMLInputElement>('#set-autohide')!;
+  hideChk.checked = settings.autoHidePanel;
+  hideChk.addEventListener('change', () => {
+    settings.autoHidePanel = hideChk.checked;
+    saveSettings(settings);
+    window.dispatchEvent(new Event(SETTINGS_CHANGED));
   });
   hlChk.addEventListener('change', () => {
     settings.highlightCheck = hlChk.checked;

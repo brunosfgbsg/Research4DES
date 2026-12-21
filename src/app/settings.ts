@@ -10,6 +10,8 @@ export interface Settings {
   highlightCheck: boolean;
   /** Idioma da interface. */
   language: 'pt' | 'en';
+  /** Esconder o painel da direita quando não há nada selecionado (tocar numa zona vazia fecha-o). */
+  autoHidePanel: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -18,7 +20,11 @@ export const DEFAULT_SETTINGS: Settings = {
   autoLink: true,
   highlightCheck: true,
   language: 'pt',
+  autoHidePanel: true,
 };
+
+/** Nome do evento lançado em `window` quando uma definição muda (para quem precisa de reagir logo). */
+export const SETTINGS_CHANGED = 'r4des:settings';
 
 const STORAGE_KEY = 'r4des.settings';
 
