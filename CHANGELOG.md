@@ -3,6 +3,10 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.2.8 · 2026-12-21
+
+- Correr: quando nenhuma entidade sai nem fica no sistema depois do aquecimento, aparece um aviso a laranja. Acontece, por exemplo, com um Criar com "Máximo de chegadas" pequeno: as entidades entram e saem todas antes do fim do aquecimento (por omissão 1000) e, como as estatísticas recomeçam nesse instante, ficam todas a zero. O aviso sugere pôr o aquecimento a 0.
+
 ## v0.2.7 · 2026-12-21
 
 - Tocar num bloco para o arrastar já não abre o painel de Propriedades: só abre quando se toca e larga sem arrastar. Com o dedo, pequenos tremores (até 8 pixéis) continuam a contar como toque.

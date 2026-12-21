@@ -6,6 +6,7 @@ import { runInWorker } from '../../app/runner';
 import { BASE_LIBRARY, meanSeries, validateModel, type ExperimentConfig, type ExperimentResult } from '../../engine';
 import { renderSeriesChart, seriesLabel, type ChartState } from './charts';
 import { download, esc, fmtNum } from '../util';
+import { tr } from '../../app/i18n';
 import { COUNT_STATS as COUNTS, statLabel } from '../statLabels';
 
 const CONFIG_KEY = 'r4des.runConfig';
@@ -81,6 +82,11 @@ export function createRunPanel(store: EditorStore): RunPanel {
       last = await runInWorker(JSON.parse(JSON.stringify(model)), { ...settings, seriesPoints: 200 }, (d, t) => (status.textContent = `Réplica ${d} de ${t}…`));
       status.className = 'status ok';
       status.textContent = `${settings.replications} réplicas em ${(last.elapsedMs / 1000).toFixed(1)} s.`;
+      const warn = warmupWarning(last);
+      if (warn) {
+        status.className = 'status warn';
+        status.textContent += ` ${warn}`;
+      }
       renderResults(last);
     } catch (err) {
       status.className = 'status error';
@@ -186,4 +192,20 @@ export function createRunPanel(store: EditorStore): RunPanel {
   }
 
   return { element: el, run: () => void run() };
+}
+
+/**
+ * Aviso quando o aquecimento apaga tudo: se nada sai nem fica no sistema depois do aquecimento,
+ * a atividade (por exemplo, um número máximo de chegadas pequeno) acabou antes de as estatísticas começarem.
+ */
+export function warmupWarning(r: ExperimentResult): string | null {
+  const warmup = r.config.warmup ?? 0;
+  if (!(warmup > 0)) return null;
+  const out = r.summary['Sistema.Saidas']?.mean ?? 0;
+  const wip = r.summary['Sistema.EmSistemaMedio']?.mean ?? 0;
+  if (out > 0 || wip > 0) return null;
+  return tr(
+    `Nenhuma entidade saiu nem ficou no sistema depois do aquecimento (${warmup}): as estatísticas só contam a partir daí. Se o modelo tem um máximo de chegadas, as entidades saíram todas durante o aquecimento; ponha o aquecimento a 0.`,
+    `No entity left or stayed in the system after the warm-up (${warmup}): statistics only count from then on. If the model has a maximum number of arrivals, every entity left during the warm-up; set the warm-up to 0.`,
+  );
 }
