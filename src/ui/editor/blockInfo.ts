@@ -1,6 +1,7 @@
 /** Indicação curta dos parâmetros de um bloco, para mostrar dentro dele na tela. */
 import { instanceProps, PICTURE_ATTRIBUTE, pictureFor, type ObjectInstance, type PropValue, type ResolvedType } from '../../engine';
 import { isSubBoundary } from '../../engine';
+import { tr } from '../../app/i18n';
 
 const MAX = 24;
 
@@ -52,9 +53,9 @@ export function blockSummary(type: ResolvedType, obj: ObjectInstance): string {
     case 'Sinal':
       return cut(`sinal ${show(p.CodigoSinal)}`);
     case 'Sincronizar':
-      return cut(`${show(p.Entradas)} entradas · ${show(p.Modo)}`);
+      return cut(`${show(p.Entradas)} entradas · ${p.Modo === 'Atributo' ? `= ${show(p.Atributo)}` : tr('quaisquer', 'any')}`);
     case 'Juntar':
-      return cut(`lote de ${show(p.Tamanho)}`);
+      return cut(`lote de ${show(p.Tamanho)}${p.Modo === 'Atributo' ? ` · = ${show(p.Atributo)}` : ''}`);
     case 'Separar':
       return cut(p.Acao === 'Duplicar' ? `${show(p.Copias)} cópias` : 'desfaz o lote');
     case 'Atribuir': {

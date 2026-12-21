@@ -7,6 +7,19 @@ import { loadSettings } from '../../app/settings';
 import { tr } from '../../app/i18n';
 import { BASE_LIBRARY, DEFAULT_PICTURE, pictureFor, SUB_TYPE, validateModel } from '../../engine';
 import { blockSummary } from './blockInfo';
+
+/** Ícone e nome do tipo em partes separadas, para a tradução da interface apanhar o nome. */
+function setTypeLabel(el: SVGElement, icon: string, label: string): void {
+  el.textContent = '';
+  if (icon) {
+    const i = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
+    i.textContent = `${icon} `;
+    el.append(i);
+  }
+  const l = document.createElementNS('http://www.w3.org/2000/svg', 'tspan');
+  l.textContent = label;
+  el.append(l);
+}
 import type { EntityView, FlowStep } from '../../app/flowTrace';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -285,8 +298,9 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
         poly.style.stroke = color;
         const name = svg('text', { x: NODE_W / 2, y: NODE_H / 2 - 1, class: 'node-name', 'text-anchor': 'middle' });
         name.textContent = o.id;
+        name.setAttribute('data-notr', ''); // o nome é do utilizador: não se traduz
         const type = svg('text', { x: NODE_W / 2, y: NODE_H / 2 + 13, class: 'node-type', 'text-anchor': 'middle' });
-        type.textContent = `${icon} ${label}`.trim();
+        setTypeLabel(type, icon, label);
         g.append(poly, name, type);
         if (info) {
           const inf = svg('text', { x: NODE_W / 2, y: NODE_H + 13, class: 'node-info', 'text-anchor': 'middle' });
@@ -298,8 +312,9 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
         const band = svg('rect', { width: 6, height: NODE_H, rx: 3, fill: color });
         const name = svg('text', { x: 16, y: 23, class: 'node-name' });
         name.textContent = o.id;
+        name.setAttribute('data-notr', ''); // o nome é do utilizador: não se traduz
         const type = svg('text', { x: 16, y: 39, class: 'node-type' });
-        type.textContent = `${icon} ${label}`.trim();
+        setTypeLabel(type, icon, label);
         g.append(rect, band);
         if (o.type === SUB_TYPE || o.sub) g.append(svg('rect', { x: 10, y: 4, width: NODE_W - 14, height: NODE_H - 8, rx: 5, class: 'node-sub-inner' }));
         g.append(name, type);

@@ -22,6 +22,7 @@ import {
 import { checkExpression } from '../../engine';
 import type { ParameterDef } from '../../engine';
 import { esc } from '../util';
+import { nameBase } from '../../app/names';
 
 const DATA: { kind: DataKind; title: string; help: string; empty: string; add: string; base: string; valueLabel: string }[] = [
   {
@@ -139,7 +140,7 @@ export function createParametersPanel(store: EditorStore, onMessage: (msg: strin
     el.querySelectorAll<HTMLButtonElement>('[data-add]').forEach((b) =>
       b.addEventListener('click', () => {
         const d = DATA.find((x) => x.kind === b.dataset.add)!;
-        store.edit((m) => addData(m, d.kind, uniqueDataName(m, d.base), d.kind === 'resources' ? 1 : 0));
+        store.edit((m) => addData(m, d.kind, uniqueDataName(m, nameBase(d.base)), d.kind === 'resources' ? 1 : 0));
       }),
     );
     el.querySelectorAll<HTMLElement>('.data-list').forEach((list) => {

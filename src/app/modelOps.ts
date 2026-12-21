@@ -25,6 +25,7 @@ import {
   type ResolvedType,
   type ValueExpr,
 } from '../engine';
+import { nameBase } from './names';
 
 export function newModel(name = 'Modelo sem nome'): Model {
   return { format: MODEL_FORMAT, formatVersion: MODEL_FORMAT_VERSION, name, timeUnit: 'min', parameters: {}, objects: [], links: [] };
@@ -76,23 +77,53 @@ export function uniqueId(model: Model, base: string): string {
  * o seu próprio (como no Arena); o Ocupar e o Libertar usam o primeiro recurso do modelo.
  */
 export function addObject(model: Model, type: string, x: number, y: number): string {
-  const id = uniqueId(model, type);
+  const t = getType(model, type);
+  // os tipos de base ganham nome na língua da interface; os tipos do utilizador mantêm o seu
+  const id = uniqueId(model, t.lineage[0] === type ? nameBase(type) : type);
   const obj: Model['objects'][number] = { id, type, position: { x: Math.round(x), y: Math.round(y) } };
   if (type === SUB_TYPE) obj.sub = newSubFlow();
   model.objects.push(obj);
-  const t = getType(model, type);
+  localizeDefaults(t, obj);
   for (const [k, def] of Object.entries(t.properties)) {
     if (def.kind !== 'resource' || def.default) continue;
     const existing = Object.keys(model.resources ?? {});
     let r = t.lineage[0] === 'Processo' || !existing.length ? '' : existing[0];
     if (!r) {
-      r = `Recurso_${id}`;
+      r = `${nameBase('Recurso_')}${id}`;
       while (dataNames(model).has(r)) r += '_';
       setData(model, 'resources', r, 1);
     }
     obj.properties = { ...(obj.properties ?? {}), [k]: r };
   }
   return id;
+}
+
+/**
+ * Com a interface em inglês, os textos por omissão que viram nomes no modelo (tipo de entidade,
+ * nome da estatística, atributo do Atribuir, ramos do Decidir) ficam também em inglês.
+ */
+function localizeDefaults(t: ResolvedType, obj: Model['objects'][number]): void {
+  const set = (k: string, v: PropValue) => (obj.properties = { ...(obj.properties ?? {}), [k]: v });
+  for (const [k, def] of Object.entries(t.properties)) {
+    const d = def.default;
+    if (typeof d === 'string' && (def.kind === 'text') && /^[\p{L}_]+\d*$/u.test(d)) {
+      const m = /^(.*?)(\d*)$/u.exec(d)!;
+      const v = nameBase(m[1]) + m[2];
+      if (v !== d) set(k, v);
+    } else if (Array.isArray(d) && d.length && (def.kind === 'assignments' || def.kind === 'branches')) {
+      let changed = false;
+      const list = (d as unknown as Record<string, unknown>[]).map((x) => {
+        const key = def.kind === 'assignments' ? 'target' : 'name';
+        const cur = String(x[key] ?? '');
+        const m = /^(.*?)(\d*)$/u.exec(cur)!;
+        const v = nameBase(m[1]) + m[2];
+        if (v === cur) return x;
+        changed = true;
+        return { ...x, [key]: v };
+      });
+      if (changed) set(k, list as unknown as PropValue);
+    }
+  }
 }
 
 /** Cria uma cópia de um objeto (mesmas propriedades), um pouco ao lado. Devolve o nome novo. */
@@ -449,7 +480,7 @@ export function formatScalar(v: unknown): string {
   return JSON.stringify(v);
 }
 
-export function uniqueParamName(model: Model, base = 'Parametro'): string {
+export function uniqueParamName(model: Model, base = nameBase('Parametro')): string {
   const taken = new Set(Object.keys(model.parameters ?? {}));
   for (let i = 1; ; i++) if (!taken.has(`${base}${i}`)) return `${base}${i}`;
 }

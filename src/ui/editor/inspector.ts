@@ -3,6 +3,7 @@
  */
 import type { EditorStore } from '../../app/editorStore';
 import { tr } from '../../app/i18n';
+import { nameBase } from '../../app/names';
 import {
   copyTypeForObject,
   deriveTypeForObject,
@@ -186,7 +187,7 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
       /* ignora */
     }
     el.innerHTML = `
-      <h3>${esc(typeInfo.icon ?? '')} ${esc(typeInfo.label ?? 'Objeto')}</h3>
+      <h3>${typeInfo.icon ? `<span>${esc(typeInfo.icon)}</span> ` : ''}<span>${esc(typeInfo.label ?? 'Objeto')}</span></h3>
       ${typeInfo.description ? `<p class="muted small">${esc(typeInfo.description)}</p>` : ''}
       <label class="field"><span>Nome</span><input id="o-id" value="${esc(obj.id)}"></label>
       ${obj.sub ? `<button type="button" class="btn primary" id="o-open">⤢ ${tr('Abrir o subprocesso', 'Open the subprocess')}</button>` : ''}
@@ -194,7 +195,7 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
       ${isBlock && unlinked.length ? `<p class="status warn small">Saída por ligar: ${unlinked.map((p) => esc(p === 'out' ? 'saída' : p)).join(', ')}. Puxe do círculo para outro bloco.</p>` : ''}
       <div class="props"></div>
       <details class="type-box" ${isBlock ? '' : 'open'}>
-      <summary>Tipo: ${esc(typeInfo.lineage.join(' → '))}</summary>
+      <summary><span>Tipo:</span> ${typeInfo.lineage.map((n) => `<span>${esc(n)}</span>`).join(' → ')}</summary>
       <div class="type-actions">
         ${isModelType(m, obj.type) ? `<button type="button" class="btn primary" id="o-edit-type">Editar processos do tipo ${esc(obj.type)}</button>` : ''}
         <div class="type-new">
@@ -307,9 +308,13 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
         return row;
       }
       case 'text': {
+        const pick = NAME_PROPS[name];
+        if (pick) {
+          row.append(namePicker(m, String(pv ?? ''), pick, (v) => setAny(v), fail));
+          return row;
+        }
         const inp = document.createElement('input');
         inp.value = String(pv ?? '');
-        if (name === 'AtributoFila' || name === 'Desde') inp.setAttribute('list', 'r4des-attrs');
         inp.addEventListener('change', () => setAny(inp.value.trim()));
         row.append(inp);
         return row;
@@ -325,7 +330,7 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
         sel.addEventListener('change', () => {
           if (sel.value !== '__new') return setAny(sel.value);
           commit((mm) => {
-            const n = uniqueDataName(mm, 'Recurso');
+            const n = uniqueDataName(mm, nameBase('Recurso'));
             const err = addData(mm, 'resources', n, 1);
             if (err) return err;
             setProperty(mm, id, name, n);
@@ -374,8 +379,8 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
         add.textContent = '+ ramo';
         add.addEventListener('click', () => {
           let k = list.length + 1;
-          while (list.some((x) => x.name === `Ramo${k}`)) k++;
-          setAny([...list, { name: `Ramo${k}`, value: byCond ? 0 : 0.5 }]);
+          while (list.some((x) => x.name === `${nameBase('Ramo')}${k}`)) k++;
+          setAny([...list, { name: `${nameBase('Ramo')}${k}`, value: byCond ? 0 : 0.5 }]);
         });
         const note = document.createElement('p');
         note.className = 'muted small';
@@ -554,6 +559,80 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
   return el;
 }
 
+/** Propriedades de texto que guardam o nome de um atributo (e, no Desde, também de uma variável). */
+const NAME_PROPS: Record<string, { variables: boolean }> = {
+  Atributo: { variables: false },
+  AtributoFila: { variables: false },
+  Desde: { variables: true },
+};
+
+/** Atributos que o modelo conhece: Figura, createTime, entityType, declarados e criados pelos Atribuir. */
+export function modelAttributes(m: Model): string[] {
+  const known = knownNames(m);
+  const params = new Set(Object.keys(m.parameters ?? {}));
+  const vars = m.variables ?? {};
+  return [...new Set([...Object.keys(m.attributes ?? {}), ...known.values])]
+    .filter((n) => n !== PICTURE_ATTRIBUTE && !RESERVED_ATTRIBUTES.includes(n) && !params.has(n) && !(n in vars))
+    .sort((a, b) => a.localeCompare(b));
+}
+
+/**
+ * Lista para escolher um atributo (ou variável) já existente, com "Outro nome…" para escrever um novo.
+ */
+export function namePicker(
+  m: Model,
+  current: string,
+  opts: { variables: boolean },
+  onSet: (name: string) => void,
+  fail: (msg: string) => void,
+): HTMLElement {
+  const wrap = document.createElement('div');
+  wrap.className = 'name-pick';
+  const attrs = [PICTURE_ATTRIBUTE, ...modelAttributes(m), ...RESERVED_ATTRIBUTES];
+  const vars = opts.variables ? Object.keys(m.variables ?? {}).sort((a, b) => a.localeCompare(b)) : [];
+  const OTHER = ' +other';
+  const sel = document.createElement('select');
+  sel.dataset.notr = '';
+  const opt = (v: string, label = v) => `<option value="${esc(v)}">${esc(label)}</option>`;
+  const attrLabel = (n: string) =>
+    n === PICTURE_ATTRIBUTE ? tr('Figura', 'Figura (Picture)') : n === 'createTime' ? tr('createTime (instante de criação)', 'createTime (creation time)') : n === 'entityType' ? tr('entityType (tipo de entidade)', 'entityType (entity type)') : n;
+  const known = [...attrs, ...vars];
+  sel.innerHTML =
+    (current ? '' : opt('', tr('— escolha —', '— choose —'))) +
+    (current && !known.includes(current) ? opt(current, `${current} (${tr('não existe', 'does not exist')})`) : '') +
+    `<optgroup label="${esc(tr('Atributos da entidade', 'Entity attributes'))}">${attrs.map((n) => opt(n, attrLabel(n))).join('')}</optgroup>` +
+    (vars.length ? `<optgroup label="${esc(tr('Variáveis globais', 'Global variables'))}">${vars.map((n) => opt(n)).join('')}</optgroup>` : '') +
+    opt(OTHER, tr('Outro nome…', 'Other name…'));
+  sel.value = current;
+  sel.title = opts.variables ? tr('Atributo ou variável', 'Attribute or variable') : tr('Atributo da entidade', 'Entity attribute');
+  sel.addEventListener('change', () => {
+    if (sel.value !== OTHER) return onSet(sel.value);
+    const inp = document.createElement('input');
+    inp.placeholder = tr('nome', 'name');
+    inp.enterKeyHint = 'done';
+    let done = false;
+    const finish = (ok: boolean) => {
+      if (done) return;
+      const nn = inp.value.trim();
+      if (ok && nn) {
+        if (!/^[\p{L}_][\p{L}\p{N}_]*$/u.test(nn)) return fail(tr('nome inválido.', 'invalid name.'));
+        done = true;
+        return onSet(nn);
+      }
+      done = true;
+      sel.value = current;
+      inp.replaceWith(sel);
+    };
+    inp.addEventListener('change', () => finish(true));
+    inp.addEventListener('blur', () => finish(!!inp.value.trim()));
+    inp.addEventListener('keydown', (e) => e.key === 'Escape' && finish(false));
+    sel.replaceWith(inp);
+    inp.focus();
+  });
+  wrap.append(sel);
+  return wrap;
+}
+
 /**
  * Nome do alvo de uma atribuição. Atributo: Figura (sempre), atributos conhecidos ou um novo.
  * Variável: variáveis globais do modelo ou uma nova. Com current vazio abre logo a caixa do nome novo.
@@ -572,11 +651,7 @@ function targetSelect(
   let names: string[];
   if (kind === 'variable') names = vars;
   else {
-    const known = knownNames(m);
-    const params = new Set(Object.keys(m.parameters ?? {}));
-    names = [PICTURE_ATTRIBUTE, ...[...new Set([...Object.keys(m.attributes ?? {}), ...known.values])]
-      .filter((n) => n !== PICTURE_ATTRIBUTE && !RESERVED_ATTRIBUTES.includes(n) && !params.has(n) && !(n in (m.variables ?? {})))
-      .sort()];
+    names = [PICTURE_ATTRIBUTE, ...modelAttributes(m)];
   }
   if (current && !names.includes(current)) names.push(current);
   const NEW = ' +new';

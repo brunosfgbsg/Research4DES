@@ -3,6 +3,13 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.2.6 · 2026-12-21
+
+- Sincronizar e Juntar (modo "com o mesmo valor de um atributo"), Atributo da prioridade das filas e Registar (Desde): o campo passa a ser uma lista com todos os atributos do modelo (Figura, createTime, entityType, os declarados e os criados nos Atribuir) e, no Desde, também as variáveis globais. "Outro nome…" deixa escrever um nome novo.
+- O bloco mostra na tela o atributo escolhido no Sincronizar e no Juntar.
+- Com a aplicação em inglês, os blocos arrastados para o modelo ficam com nomes em inglês (Create1, Match1, Process1…), tal como os recursos, ramos, atributos, variáveis e parâmetros novos e os textos por omissão (Customer, Statistic1). Os nomes que já existem não mudam.
+- Em inglês, o tipo do bloco na tela e no painel de propriedades (ex.: "Sincronizar") e os avisos de entradas e saídas por ligar passam a aparecer traduzidos.
+
 ## v0.2.5 · 2026-12-20
 
 - Verificar fluxo: cada entidade percorre uma ligação só uma vez. Antes, a animação da saída de um bloco repetia-se à entrada no bloco seguinte, e cada entidade (por exemplo, as cópias do Separar) parecia sair duas vezes.
