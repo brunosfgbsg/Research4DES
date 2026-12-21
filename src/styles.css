@@ -785,3 +785,43 @@ html, body { overscroll-behavior: none; }
 .problem-link:hover { background: var(--bg); }
 @media (max-width: 760px) { .valid-badge { font-size: 12px; padding: 5px 8px; } }
 @media (max-width: 400px) { .topbar .brand .version { display: none; } .topbar .actions { gap: 4px; } }
+
+/* Relatório de progresso da otimização */
+.report-card { grid-column: 1 / -1; display: flex; flex-direction: column; max-height: min(460px, 65vh); min-height: 0; }
+.report-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.report-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; font-size: 13px; line-height: 1.45; padding-right: 4px; }
+.rep-steps { list-style: none; margin: 0; padding: 0; }
+.rep-step { border-left: 2px solid var(--border); padding: 0 0 10px 12px; margin-left: 9px; position: relative; }
+.rep-step:last-child { padding-bottom: 2px; }
+.rep-step.run { border-left-color: var(--accent); }
+.rep-step.ok { border-left-color: var(--ok); }
+.rep-step.err { border-left-color: var(--error); }
+.rep-step.stop { border-left-color: var(--warn); }
+.rep-title { display: flex; align-items: center; gap: 6px; margin-left: -23px; }
+.rep-title .muted { margin-left: auto; }
+.rep-icon { flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; background: var(--surface); border: 2px solid var(--border); color: var(--muted); }
+.rep-step.ok .rep-icon { border-color: var(--ok); color: var(--ok); }
+.rep-step.err .rep-icon { border-color: var(--error); color: var(--error); }
+.rep-step.stop .rep-icon { border-color: var(--warn); color: var(--warn); }
+.rep-step.run .rep-icon { border-color: var(--accent); }
+.rep-spin { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--accent); border-right-color: transparent; animation: rep-spin .9s linear infinite; }
+@keyframes rep-spin { to { transform: rotate(360deg); } }
+.rep-step p { margin: 4px 0 0; }
+.rep-doing { color: var(--text); }
+.rep-why { color: var(--muted); }
+.rep-label { display: inline-block; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; margin-right: 4px; color: var(--muted); }
+.rep-concl .rep-label { color: var(--ok); }
+.rep-step.err .rep-concl { color: var(--error); }
+.rep-log { margin: 4px 0 0; padding-left: 16px; color: var(--muted); font-size: 12px; }
+.rep-final { margin-top: 10px; padding: 10px 12px; border-radius: 8px; border: 1px solid color-mix(in srgb, var(--ok) 45%, transparent); background: color-mix(in srgb, var(--ok) 10%, transparent); }
+.rep-final h4 { margin: 0 0 4px; font-size: 13px; }
+.rep-final h4 + p { margin: 0 0 8px; }
+.rep-final ul { margin: 0; padding-left: 18px; }
+@media (prefers-reduced-motion: reduce) { .rep-spin { animation: none; } }
+/* Ecrãs largos: o relatório ocupa a 3.ª coluna, ao lado do Problema e do Desenho, com a mesma altura. */
+@media (min-width: 1180px) {
+  .study-cols { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .report-card { grid-column: 3; grid-row: 1; max-height: none; min-height: 420px; position: relative; }
+  .report-card .report-body { position: absolute; inset: 46px 12px 14px 16px; }
+}
+.rep-time { white-space: nowrap; }

@@ -18,11 +18,25 @@ import {
   type SelectionResult,
   type SequentialResult,
   type Model,
-  type Point,
   type StudyDef,
   type StudyResult,
 } from '../../engine';
 import { download, esc, fmtNum } from '../util';
+import { createProgressReport } from './progressReport';
+import {
+  ptLabel,
+  reportDesignDone,
+  reportDesignStart,
+  reportFinal,
+  reportProblem,
+  reportSelDone,
+  reportSelStart,
+  reportSeqDone,
+  reportSeqIter,
+  reportSeqStart,
+  reportSimDone,
+  reportSimStart,
+} from './reportTexts';
 
 export interface StudyView {
   element: HTMLElement;
@@ -62,6 +76,20 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
   let autoMsg = '';
   /** Nome de um cenário pelo seu número de ordem. */
   const scName = (i: number) => `${tr('Cenário', 'Scenario')} ${i + 1}`;
+  /** Melhor objetivo do desenho inicial (para medir o ganho do ciclo sequencial). */
+  let designBest = NaN;
+  const report = createProgressReport((text) =>
+    download(`${store.model.name.replace(/[^\p{L}\p{N}_-]+/gu, '_')}-${tr('relatorio', 'report')}.txt`, text, 'text/plain'),
+  );
+  /** Começa um relatório novo com o problema e o desenho. */
+  const newDesign = (s: StudyDef): Design => {
+    report.reset();
+    reportProblem(report, store.model, s);
+    reportDesignStart(report, s);
+    const d = makeDesign(s);
+    reportDesignDone(report, s, d);
+    return d;
+  };
 
   const study = (): StudyDef => clone(store.model.study ?? defaultStudy(store.model));
   const save = (fn: (s: StudyDef) => string | void) => {
@@ -162,6 +190,7 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
         ${sel ? `<p class="best-line final-line">${tr('Resultado final:', 'Final result:')} <strong>${esc(scName(selFinals[sel.best]))}</strong> (${esc(ptLabel(s, sel.systems[sel.best].point))}), ${tr('objetivo', 'objective')} ${fmtNum(sel.systems[sel.best].mean, 3)}, ${tr('escolhido por', 'chosen by')} ${sel.method}.</p>` : ''}
         <div class="design-out"></div>
       </section>
+      <div class="report-slot"></div>
 
       <section class="study-card wide">
         <h3>3. Simular os cenários</h3>
@@ -201,11 +230,12 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
       </section>
       </div>`;
 
+    el.querySelector('.report-slot')!.replaceWith(report.element);
     bindDefinition();
     if (design) renderDesign(s, design);
     if (result) renderResult(s, result);
     el.querySelector('[data-s=design]')!.addEventListener('click', () => {
-      design = makeDesign(s);
+      design = newDesign(s);
       result = null;
       render();
     });
@@ -345,7 +375,6 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
     </svg>`;
   }
 
-  const ptLabel = (s: StudyDef, p: Point) => s.factors.map((f) => `${f.param} = ${fmtNum(p[f.param], f.integer ? 0 : 3)}`).join(', ');
 
   function renderDesign(s: StudyDef, d: Design): void {
     const out = el.querySelector<HTMLElement>('.design-out')!;
@@ -375,9 +404,11 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
       return false;
     }
     const status = () => el.querySelector<HTMLElement>('.study-status');
+    reportSimStart(report, s, design.points.length);
     const job = runStudyInWorker(clone(store.model), s, design.points, (d, t) => {
       const st = status();
       if (st) st.textContent = `Cenário ${d} de ${t}…`;
+      report.doing('sim', tr(`A simular: cenário ${d} de ${t}…`, `Simulating: scenario ${d} of ${t}…`));
     });
     running = job;
     render();
@@ -385,6 +416,9 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
     try {
       result = await job.promise;
       initialCount = result.scenarios.length;
+      designBest = result.best >= 0 ? result.scenarios[result.best].summary.mean : NaN;
+      report.doing('sim', tr(`Simulados ${initialCount} cenários × ${s.replications ?? 10} réplicas.`, `Simulated ${initialCount} scenarios × ${s.replications ?? 10} replications.`));
+      reportSimDone(report, s, result, scName);
       seq = null;
       iters = [];
       sel = null;
@@ -395,6 +429,7 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
       return true;
     } catch (e) {
       running = null;
+      report.fail('sim', (e as Error).message);
       render();
       status()!.className = 'status error study-status';
       status()!.textContent = (e as Error).message;
@@ -412,9 +447,11 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
       maxScenarios: s.sequential?.maxScenarios ?? (s.points ?? 10 * s.factors.length) + 10 * s.factors.length,
       tolerance: s.sequential?.tolerance ?? 0.001,
     };
+    reportSeqStart(report, base.length, opts.maxScenarios);
     const job = runSequentialInWorker(clone(store.model), s, base, opts, (_d, _t, info) => {
       if (!info) return;
       iters.push(info);
+      reportSeqIter(report, s, info);
       renderSeq(s);
       const x = st();
       if (x) x.textContent = `Iteração ${info.iteration}: ${info.scenarios + info.added.length} cenários…`;
@@ -427,6 +464,8 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
       seq = await job.promise;
       iters = seq.iterations;
       result = seq;
+      report.doing('seq', tr(`${seq.iterations.length} iterações; ${seq.scenarios.length} cenários simulados no total.`, `${seq.iterations.length} iterations; ${seq.scenarios.length} scenarios simulated in total.`));
+      reportSeqDone(report, s, seq, initialCount, designBest, scName);
       sel = null;
       running = null;
       render();
@@ -435,6 +474,7 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
       return true;
     } catch (e) {
       running = null;
+      report.fail('seq', (e as Error).message);
       render();
       st()!.className = 'status error seq-status';
       st()!.textContent = (e as Error).message;
@@ -450,9 +490,11 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
     const opts = { method, delta: s.selection?.delta ?? defDelta, alpha: s.selection?.alpha ?? 0.05, n0: s.selection?.n0 ?? 10, budget: s.selection?.budget ?? 200 };
     selDelta = opts.delta;
     const points = finals.map((i) => result!.scenarios[i].point);
+    reportSelStart(report, finals, opts, scName);
     const job = runSelectionInWorker(clone(store.model), s, points, opts, (d, t) => {
       const x = st()?.querySelector('span');
       if (x) x.textContent = method === 'KN' ? `Réplica ${d}: ${t} em competição…` : `${d} de ${t} réplicas…`;
+      report.doing('sel', method === 'KN' ? tr(`Réplica ${d}: ${t} finalistas ainda em competição…`, `Replication ${d}: ${t} finalists still competing…`) : tr(`${d} de ${t} réplicas…`, `${d} of ${t} replications…`));
     });
     running = job;
     sel = null;
@@ -462,12 +504,16 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
     try {
       sel = await job.promise;
       running = null;
+      report.doing('sel', tr(`${sel.totalReplications} réplicas novas simuladas.`, `${sel.totalReplications} new replications simulated.`));
+      reportSelDone(report, sel, finals, scName);
+      reportFinal(report, store.model, s, result, sel, finals, { initialCount: initialCount || result.scenarios.length, sequential: !!seq, delta: opts.delta }, scName);
       render();
       st()!.className = 'status ok sel-status';
       st()!.textContent = `${sel.totalReplications} réplicas em ${(sel.elapsedMs / 1000).toFixed(1)} s.`;
       return true;
     } catch (e) {
       running = null;
+      report.fail('sel', (e as Error).message);
       render();
       st()!.className = 'status error sel-status';
       st()!.textContent = (e as Error).message;
@@ -484,7 +530,7 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
       if (x) x.textContent = m;
     };
     say('1/4 A gerar o desenho…');
-    design = makeDesign(s);
+    design = newDesign(s);
     result = null;
     seq = null;
     iters = [];

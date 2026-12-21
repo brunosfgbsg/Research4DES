@@ -3,6 +3,12 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.3.0 · 2026-12-21
+
+- Otimização: novo "Relatório de progresso". Para cada parte do processo (problema, desenho em hipercubo latino, simulação dos cenários, ciclo sequencial com kriging e melhoria esperada, escolha do melhor com KN ou OCBA) mostra o que está a ser feito nesse momento, porquê, e a conclusão quando termina. O ciclo sequencial acrescenta uma linha por iteração e a escolha mostra as réplicas em curso.
+- O relatório termina com a conclusão final (o cenário recomendado) e a sua justificação: quantos cenários foram vistos, a garantia estatística da escolha, a distância ao 2.º melhor (e se são equivalentes na prática), o que muda em relação aos valores atuais do modelo e um aviso quando um parâmetro fica no limite do intervalo.
+- Em ecrãs largos o relatório ocupa a coluna à direita do passo 2, com a mesma altura e deslizamento próprio, e segue o que está a acontecer (deixa de seguir se subir para ler). Em ecrãs mais estreitos (iPad, iPhone) aparece por baixo do passo 2. Também funciona quando se seguem os passos à mão. Botão "Exportar" guarda o relatório em texto.
+
 ## v0.2.9 · 2026-12-21
 
 - Definições › Editor: nova opção "Esconder o painel de propriedades automaticamente" (ligada por omissão, como até agora). Desligada, o painel da direita fica sempre aberto: mostra as Propriedades do bloco ou ligação selecionado e, quando nada está selecionado, o Modelo. Tocar numa zona vazia já não o fecha; fecha-se no ✕ e volta a abrir ao selecionar um bloco ou tocar em "Modelo". A mudança tem efeito logo, sem recarregar.
