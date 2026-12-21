@@ -59,7 +59,18 @@ export function createProgressReport(onExport: (text: string) => void): Progress
 
   const find = (id: string) => steps.find((s) => s.id === id);
   const icon = (s: StepState) => (s === 'run' ? '<i class="rep-spin" aria-hidden="true"></i>' : s === 'ok' ? '✓' : s === 'stop' ? '■' : '!');
-  const secs = (ms: number) => `${fmtNum(ms / 1000, 1)} s`;
+  const secs = (ms: number) => {
+    const s = ms / 1000;
+    if (s < 0.05) return `< ${fmtNum(0.1, 1)} s`;
+    if (s < 60) return `${fmtNum(s, 1)} s`;
+    const m = Math.floor(s / 60);
+    return `${m} min ${String(Math.round(s - 60 * m)).padStart(2, '0')} s`;
+  };
+  /** Tempo de cada etapa e total (soma das etapas, sem contar pausas entre passos feitos à mão). */
+  const times = () => {
+    const per = steps.map((s) => ({ title: s.title, ms: s.ms ?? 0 }));
+    return { per, total: per.reduce((a, x) => a + x.ms, 0) };
+  };
 
   function paint(): void {
     timer = 0;
@@ -84,7 +95,11 @@ export function createProgressReport(onExport: (text: string) => void): Progress
       )
       .join('')}</ol>
       ${final ? `<div class="rep-final"><h4>${tr('Conclusão final', 'Final conclusion')}</h4><p>${rich(final.conclusion)}</p>
-        <h4>${tr('Justificação', 'Justification')}</h4><ul>${final.why.map((w) => `<li>${rich(w)}</li>`).join('')}</ul></div>` : ''}`;
+        <h4>${tr('Justificação', 'Justification')}</h4><ul>${final.why.map((w) => `<li>${rich(w)}</li>`).join('')}</ul>
+        ${(() => {
+          const tm = times();
+          return `<h4>${tr('Tempo decorrido', 'Elapsed time')}: ${secs(tm.total)}</h4><table class="rep-times">${tm.per.map((x) => `<tr><td>${esc(x.title)}</td><td class="num">${secs(x.ms)}</td></tr>`).join('')}</table>`;
+        })()}</div>` : ''}`;
     const fin = body.querySelector<HTMLElement>('.rep-final');
     if (jumpToFinal && fin) {
       jumpToFinal = false;
@@ -157,6 +172,9 @@ export function createProgressReport(onExport: (text: string) => void): Progress
       if (final) {
         L.push(tr('Conclusão final', 'Final conclusion'), plain(final.conclusion), '', tr('Justificação', 'Justification'));
         final.why.forEach((w) => L.push(`- ${plain(w)}`));
+        const tm = times();
+        L.push('', `${tr('Tempo decorrido', 'Elapsed time')}: ${secs(tm.total)}`);
+        tm.per.forEach((x) => L.push(`- ${x.title}: ${secs(x.ms)}`));
       }
       return L.join('\n');
     },

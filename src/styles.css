@@ -825,3 +825,7 @@ html, body { overscroll-behavior: none; }
   .report-card .report-body { position: absolute; inset: 46px 12px 14px 16px; }
 }
 .rep-time { white-space: nowrap; }
+.rep-final h4:not(:first-child) { margin-top: 8px; }
+.rep-times { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.rep-times td { padding: 1px 0; }
+.rep-times td.num { text-align: right; white-space: nowrap; padding-left: 8px; }

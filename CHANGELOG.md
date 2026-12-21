@@ -3,6 +3,10 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.3.1 · 2026-12-21
+
+- Relatório de progresso da Otimização: a conclusão final termina com o tempo decorrido total e o tempo de cada etapa (problema, desenho, simulação, ciclo sequencial e escolha). O total é a soma das etapas, por isso não conta as pausas quando se seguem os passos à mão. Os tempos também vão no relatório exportado.
+
 ## v0.3.0 · 2026-12-21
 
 - Otimização: novo "Relatório de progresso". Para cada parte do processo (problema, desenho em hipercubo latino, simulação dos cenários, ciclo sequencial com kriging e melhoria esperada, escolha do melhor com KN ou OCBA) mostra o que está a ser feito nesse momento, porquê, e a conclusão quando termina. O ciclo sequencial acrescenta uma linha por iteração e a escolha mostra as réplicas em curso.
