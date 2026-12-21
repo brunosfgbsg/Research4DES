@@ -770,3 +770,18 @@ html, body { overscroll-behavior: none; }
   /* iPhone ao alto: o painel de propriedades passa a ocupar a área acima do teclado */
   .kb-open .right:has(:focus) { position: fixed; left: 0; right: 0; top: var(--vv-top, 0px); height: var(--vv-h, 50dvh); max-height: none; z-index: 70; box-shadow: var(--shadow); }
 }
+
+/* estado de validação do modelo na barra de topo */
+.topbar .actions { display: flex; align-items: center; gap: 8px; }
+.valid-badge { font: inherit; font-size: 13px; font-weight: 600; line-height: 1; padding: 6px 10px; border-radius: 999px; border: 1px solid currentColor; background: none; white-space: nowrap; }
+.valid-badge.ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); cursor: default; }
+.valid-badge.bad { color: var(--error); background: color-mix(in srgb, var(--error) 12%, transparent); cursor: pointer; }
+.valid-badge.bad:hover { background: color-mix(in srgb, var(--error) 20%, transparent); }
+.problem-list { list-style: none; padding: 0; margin: 8px 0 0; }
+.problem-list li { border-bottom: 1px solid var(--border); }
+.problem-list li > span, .problem-link { display: block; width: 100%; padding: 9px 4px 9px 22px; text-indent: -16px; font: inherit; font-size: 14px; text-align: left; color: var(--text); background: none; border: 0; }
+.problem-list li > span::before, .problem-link::before { content: '•'; color: var(--error); display: inline-block; width: 16px; text-indent: 0; }
+.problem-link { cursor: pointer; }
+.problem-link:hover { background: var(--bg); }
+@media (max-width: 760px) { .valid-badge { font-size: 12px; padding: 5px 8px; } }
+@media (max-width: 400px) { .topbar .brand .version { display: none; } .topbar .actions { gap: 4px; } }

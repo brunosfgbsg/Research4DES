@@ -3,6 +3,13 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.2.7 · 2026-12-21
+
+- Tocar num bloco para o arrastar já não abre o painel de Propriedades: só abre quando se toca e larga sem arrastar. Com o dedo, pequenos tremores (até 8 pixéis) continuam a contar como toque.
+- Na barra de topo, à esquerda da roda dentada das Definições, aparece "Modelo válido" a verde quando o modelo não tem erros e pode ser corrido e verificado, ou "N problemas" a vermelho com o número de erros ativos (incluindo os dos subprocessos).
+- Tocar em "N problemas" abre a lista dos problemas; tocar num problema de um bloco seleciona esse bloco e abre as suas Propriedades.
+- No iPhone SE, a versão deixa de aparecer na barra de topo para caber tudo.
+
 ## v0.2.6 · 2026-12-21
 
 - Sincronizar e Juntar (modo "com o mesmo valor de um atributo"), Atributo da prioridade das filas e Registar (Desde): o campo passa a ser uma lista com todos os atributos do modelo (Figura, createTime, entityType, os declarados e os criados nos Atribuir) e, no Desde, também as variáveis globais. "Outro nome…" deixa escrever um nome novo.

@@ -3,6 +3,7 @@ import { applyUpdate } from '../app/updates';
 import { APP_VERSION } from '../app/version';
 import { mountEditor } from './editor/editor';
 import { createSettingsPanel } from './settingsPanel';
+import { createValidityBadge } from './editor/validityBadge';
 
 export interface Shell {
   showUpdateBanner(version: string): void;
@@ -27,7 +28,9 @@ export function mountShell(root: HTMLElement, settings: Settings): Shell {
     <main class="workspace"></main>
   `;
 
-  mountEditor(root.querySelector<HTMLElement>('.workspace')!);
+  const store = mountEditor(root.querySelector<HTMLElement>('.workspace')!);
+  // estado de validação à esquerda da roda dentada das Definições
+  root.querySelector('.actions')!.prepend(createValidityBadge(store));
 
   const panel = createSettingsPanel(settings);
   root.appendChild(panel.element);

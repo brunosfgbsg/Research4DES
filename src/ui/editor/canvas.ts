@@ -395,9 +395,10 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
       store.select({ kind: 'objects', ids });
       return;
     }
+    // a seleção (que abre as Propriedades) só acontece ao largar sem arrastar: arrastar um bloco não abre o painel
     const group = cur.includes(id) && cur.length > 1 ? cur : [id];
-    if (group.length === 1) store.select({ kind: 'object', id });
     const start = toWorld(e.clientX, e.clientY);
+    const tol = e.pointerType === 'mouse' ? 3 : 8; // pixéis no ecrã; o dedo treme mais do que o rato
     const p0 = new Map(group.map((g) => [g, { ...pos(g) }]));
     let moved = false;
     const onMove = (ev: PointerEvent) => {
@@ -406,7 +407,7 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
       let dx = w.x - start.x;
       let dy = w.y - start.y;
       if (!moved) {
-        if (Math.hypot(dx, dy) < 3) return;
+        if (Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < tol) return;
         store.checkpoint();
         moved = true;
       }
@@ -423,7 +424,9 @@ export function createCanvas(store: EditorStore, onMessage: (msg: string, isErro
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       hoverDrop();
-      if (moved && group.length === 1) tryInsert(id, ev.clientX, ev.clientY);
+      if (!moved) {
+        if (group.length === 1) store.select({ kind: 'object', id });
+      } else if (group.length === 1) tryInsert(id, ev.clientX, ev.clientY);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
