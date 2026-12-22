@@ -669,7 +669,7 @@ html, body, #app { height: 100dvh; }
 .scope-crumb button { border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; padding: 4px 4px; }
 .scope-crumb span { font-weight: 600; padding: 4px; }
 
-/* ---------- Painel da direita e Otimização em ecrã inteiro ---------- */
+/* ---------- Painel da direita e Decisão autónoma em ecrã inteiro ---------- */
 .panel-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px 8px 16px; border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--surface); z-index: 1; }
 .view-switch button[data-model-btn] { border-left: 1px solid var(--border); }
 .study-full { position: fixed; inset: 0; z-index: 70; background: var(--bg); display: flex; flex-direction: column; padding-top: env(safe-area-inset-top); }
@@ -829,3 +829,47 @@ html, body { overscroll-behavior: none; }
 .rep-times { width: 100%; border-collapse: collapse; font-size: 12.5px; }
 .rep-times td { padding: 1px 0; }
 .rep-times td.num { text-align: right; white-space: nowrap; padding-left: 8px; }
+
+/* ---- v0.3.2: Decisão autónoma, processo guiado ---- */
+.study-view { padding-top: 0; scroll-padding-top: 130px; }
+.guide-bar { position: sticky; top: 0; z-index: 2; margin: 0 -16px 12px; padding: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.guide-in { max-width: 1200px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 14px; align-items: center; }
+.guide-steps { grid-column: 1 / -1; list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.guide-steps li { position: relative; }
+.guide-steps li + li::before { content: ''; position: absolute; top: 12px; left: calc(-50% + 16px); right: calc(50% + 16px); height: 2px; background: var(--border); }
+.guide-steps li.done + li::before { background: var(--ok); }
+.guide-steps button { display: grid; justify-items: center; gap: 2px; width: 100%; padding: 0; border: 0; background: none; font: inherit; font-size: 12.5px; line-height: 1.3; color: var(--muted); cursor: pointer; }
+.guide-steps i { font-style: normal; font-size: 13px; font-weight: 600; width: 26px; height: 26px; box-sizing: border-box; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--border); background: var(--surface); }
+.guide-steps .done i { border-color: var(--ok); color: var(--ok); }
+.guide-steps .next i { border-color: var(--accent); background: var(--accent); color: var(--accent-text); }
+.guide-steps .run i { border-color: var(--accent); color: var(--accent); }
+.guide-steps :is(.next, .run) button { color: var(--text); font-weight: 600; }
+.guide-msg { margin: 0; font-size: 13.5px; line-height: 1.35; min-width: 0; }
+.guide-msg .link-btn { padding: 0; font-size: inherit; }
+.guide-btns { display: flex; gap: 6px; justify-content: flex-end; }
+.guide-btns .btn { padding: 5px 11px; font-size: 13.5px; white-space: nowrap; }
+.warn-text { color: var(--warn); }
+.step-tag { display: inline-block; text-transform: none; letter-spacing: 0; vertical-align: 1px; margin-left: 6px; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; line-height: 1.3; white-space: nowrap; color: var(--muted); border: 1px solid var(--border); }
+.step-tag.done { color: var(--ok); border-color: currentColor; }
+.step-tag.run { color: var(--accent); border-color: currentColor; }
+.step-tag.next { color: var(--accent-text); background: var(--accent); border-color: var(--accent); }
+.study-card:is(.next, .run) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.lock-note { margin: 0 0 8px; color: var(--muted); }
+.plain-set { border: 0; margin: 0; padding: 0; min-width: 0; }
+.plain-set:disabled :is(input, select, .link-btn, .icon-btn) { opacity: .55; cursor: default; }
+.start-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; margin-top: 12px; }
+.start-choices .btn { width: 100%; }
+.start-choices p { margin: 6px 0 0; }
+@media (max-width: 760px) {
+  .guide-bar { padding: 6px 12px; }
+  .guide-steps button { font-size: 11.5px; }
+  .guide-in { grid-template-columns: 1fr; }
+  .guide-btns { justify-content: stretch; }
+  .guide-btns .btn { flex: 1; }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  .study-view { scroll-padding-top: 90px; }
+  .guide-steps button { grid-auto-flow: column; justify-content: center; align-items: center; gap: 5px; }
+  .guide-steps li + li::before { display: none; }
+  .guide-in { grid-template-columns: minmax(0, 1fr) auto; }
+}

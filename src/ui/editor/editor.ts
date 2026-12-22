@@ -43,7 +43,7 @@ export function mountEditor(root: HTMLElement): EditorStore {
       <button type="button" class="btn check" data-act="check">Verificar fluxo</button>
       <button type="button" class="btn primary" data-act="run">▶ ${tr('Correr', 'Run')}</button>
       <button type="button" class="btn exp" data-act="experiments">${tr('Experiências', 'Experiments')}</button>
-      <button type="button" class="btn study" data-view="study" title="${tr('Otimização por simulação: desenho de experiências, kriging e seleção do melhor (KN / OCBA)', 'Simulation optimization: design of experiments, kriging and selection of the best (KN / OCBA)')}">${tr('Otimização', 'Optimization')}</button>
+      <button type="button" class="btn study" data-view="study" title="${tr('Decisão autónoma: otimização por simulação, com desenho de experiências, kriging e seleção do melhor (KN / OCBA)', 'Autonomous decision: simulation optimization, with design of experiments, kriging and selection of the best (KN / OCBA)')}">${tr('Decisão autónoma', 'Autonomous decision')}</button>
       <button type="button" class="btn" data-act="help" title="${tr('Ajuda', 'Help')}">?<span class="lbl"> ${tr('Ajuda', 'Help')}</span></button>
       <span class="toast" aria-live="polite"></span>
       <span class="model-name"></span>
@@ -83,11 +83,11 @@ export function mountEditor(root: HTMLElement): EditorStore {
   view3d.element.hidden = true;
   root.querySelector('.center')!.append(view3d.element);
   const studyView = createStudyView(store, message);
-  // Otimização: janela de ecrã inteiro com ✕ para fechar
+  // Decisão autónoma: janela de ecrã inteiro com ✕ para fechar
   const studyFull = document.createElement('div');
   studyFull.className = 'study-full';
   studyFull.hidden = true;
-  studyFull.innerHTML = `<div class="study-head"><strong>${tr('Otimização por simulação', 'Simulation optimization')}</strong>
+  studyFull.innerHTML = `<div class="study-head"><strong>${tr('Decisão autónoma', 'Autonomous decision')}</strong>
     <button type="button" class="icon-btn" data-study-close aria-label="${tr('Fechar', 'Close')}" title="${tr('Fechar', 'Close')}">✕</button></div>`;
   studyFull.append(studyView.element);
   root.append(studyFull);

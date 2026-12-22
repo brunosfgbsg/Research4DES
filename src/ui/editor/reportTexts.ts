@@ -1,5 +1,5 @@
 /**
- * Textos do relatório de progresso da otimização: o que se faz, porquê, e o que se conclui
+ * Textos do relatório de progresso da Decisão autónoma: o que se faz, porquê, e o que se conclui
  * de cada parte (problema, desenho, simulação, ciclo sequencial, escolha) e a conclusão final.
  */
 import { tr } from '../../app/i18n';

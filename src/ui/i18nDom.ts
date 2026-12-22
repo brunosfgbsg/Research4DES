@@ -84,7 +84,6 @@ const D: Record<string, string> = {
   'Depois de definir o problema (1) e o desenho (2), faz tudo sozinha até ao resultado final: gera o desenho, simula os cenários, corre o ciclo sequencial (kriging e melhoria esperada) e escolhe o melhor com':
     'After you define the problem (1) and the design (2), it does everything by itself up to the final result: it generates the design, simulates the scenarios, runs the sequential loop (kriging and expected improvement) and picks the best with',
   '. No fim pode mudar o método de escolha (passo 5) e repetir só essa parte.': '. At the end you can change the selection method (step 5) and repeat only that part.',
-  '▶ Analisar tudo': '▶ Analyse everything',
   '3. Simular os cenários': '3. Simulate the scenarios',
   Simular: 'Simulate',
   cenários: 'scenarios',
@@ -486,16 +485,14 @@ const D: Record<string, string> = {
   'O aquecimento tem de estar entre 0 e a duração.': 'The warm-up must be between 0 and the length.',
   'Interrompido.': 'Stopped.',
   'Sem problemas encontrados.': 'No problems found.',
-  // terceira leva: subprocessos, Otimização
+  // terceira leva: subprocessos, Decisão autónoma
   Subprocesso: 'Subprocess',
   'Contém um fluxo próprio (abra-o com ⤢): a Entrada recebe as entidades e a Saída devolve-as ao fluxo de fora.': 'Contains a flow of its own (open it with ⤢): the Entry receives the entities and the Exit returns them to the outer flow.',
   'Entrada do subprocesso: liga ao primeiro bloco de dentro.': 'Subprocess entry: connect it to the first block inside.',
   'Saída do subprocesso: as entidades que chegam aqui seguem pela ligação de saída do subprocesso.': 'Subprocess exit: entities arriving here follow the output link of the subprocess.',
   Entrada: 'Entry',
   vazio: 'empty',
-  Otimização: 'Optimization',
   'Fluxo principal': 'Main flow',
-  'Só gerar o desenho (passo a passo)': 'Only generate the design (step by step)',
   '1. Problema': '1. Problem',
   '2. Desenho inicial: hipercubo latino': '2. Initial design: Latin hypercube',
   '+ termo': '+ term',
@@ -505,7 +502,6 @@ const D: Record<string, string> = {
   'A simular…': 'Simulating…',
   'Diferença irrelevante δ': 'Indifference δ',
   'Confiança 1 − α (%)': 'Confidence 1 − α (%)',
-  'Simule primeiro os cenários (passo 3 ou 4).': 'Simulate the scenarios first (step 3 or 4).',
   'Orçamento total de réplicas': 'Total replication budget',
   'Nenhum cenário admissível.': 'No feasible scenario.',
   'Ainda não há parâmetros.': 'No parameters yet.',

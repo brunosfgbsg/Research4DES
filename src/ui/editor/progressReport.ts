@@ -1,5 +1,5 @@
 /**
- * Relatório de progresso da otimização: para cada parte do processo mostra o que está a ser
+ * Relatório de progresso da Decisão autónoma: para cada parte do processo mostra o que está a ser
  * feito, porquê, e a conclusão quando termina. Fecha com a conclusão final e a sua justificação.
  * O elemento é criado uma vez e mantém-se entre renderizações da vista (não perde o scroll).
  */
@@ -76,8 +76,8 @@ export function createProgressReport(onExport: (text: string) => void): Progress
     timer = 0;
     if (!steps.length) {
       body.innerHTML = `<p class="muted small">${tr(
-        'Aqui aparece, passo a passo, o que a otimização está a fazer, porquê, e o que se concluiu de cada parte. Carregue em ▶ Analisar tudo (ou siga os passos à mão).',
-        'Here you will see, step by step, what the optimisation is doing, why, and what was concluded from each part. Press ▶ Analyse everything (or follow the steps by hand).',
+        'Aqui aparece, passo a passo, o que a análise está a fazer, porquê, e o que se concluiu de cada parte. Escolha o Processo autónomo ou o Processo passo-a-passo.',
+        'Here you will see, step by step, what the analysis is doing, why, and what was concluded from each part. Choose the Autonomous process or the Step-by-step process.',
       )}</p>`;
       exportBtn.hidden = true;
       return;

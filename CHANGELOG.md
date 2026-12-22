@@ -3,6 +3,17 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.3.2 · 2026-12-22
+
+- "Otimização" passa a chamar-se **Decisão autónoma** (botão da barra, janela e ajuda).
+- No passo 2, "Analisar tudo" dá lugar a dois botões: **Processo autónomo** (faz tudo seguido até à recomendação) e **Processo passo-a-passo** (gera o desenho e pára; depois avança um passo de cada vez).
+- Processo guiado: em cada momento só está disponível o botão do passo seguinte; os dos passos já feitos e dos que ainda não chegaram ficam desativados. Cada passo mostra se está concluído, se é o seguinte, se está a correr ou a aguardar.
+- Barra fixa no topo com os cinco passos, o que fazer a seguir (tocar num passo leva até ele) e, enquanto corre, o progresso e o botão Interromper.
+- Novo botão **Reiniciar processo de análise**: apaga os resultados e o relatório e mantém o problema e as definições. Pede confirmação quando já há simulações feitas.
+- Durante a análise, o problema e o desenho ficam bloqueados. Antes, mudar um campo apagava os resultados sem avisar.
+- A escolha do melhor (passo 5) passa a exigir o ciclo sequencial (passo 4). No fim pode repetir-se só a escolha, mudando o método ou outra definição desse passo.
+- Se o processo autónomo for interrompido, o que está feito fica e pode continuar-se passo-a-passo. Se o modelo mudar a meio da análise, a app avisa e pede para reiniciar.
+
 ## v0.3.1 · 2026-12-21
 
 - Relatório de progresso da Otimização: a conclusão final termina com o tempo decorrido total e o tempo de cada etapa (problema, desenho, simulação, ciclo sequencial e escolha). O total é a soma das etapas, por isso não conta as pausas quando se seguem os passos à mão. Os tempos também vão no relatório exportado.

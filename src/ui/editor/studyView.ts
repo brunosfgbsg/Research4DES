@@ -1,9 +1,12 @@
 /**
- * Vista Cenários: definição do problema, desenho em hipercubo latino e simulação dos cenários.
+ * Decisão autónoma: definição do problema, desenho em hipercubo latino, simulação dos cenários,
+ * ciclo sequencial e escolha do melhor. Corre tudo seguido (processo autónomo) ou um passo de cada
+ * vez (processo passo-a-passo), em que só o botão do passo seguinte está disponível (studyFlow.ts).
  */
 import { tr } from '../../app/i18n';
 import type { EditorStore } from '../../app/editorStore';
 import { runSelectionInWorker, runSequentialInWorker, runStudyInWorker } from '../../app/runner';
+import { STUDY_STEPS, modelFingerprint, studyFlow, type FlowState, type RunStep, type StudyStep } from '../../app/studyFlow';
 import {
   BASE_LIBRARY,
   defaultStudy,
@@ -73,7 +76,19 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
   let selDelta = 0;
   /** Índices (nos cenários simulados) dos finalistas da última escolha. */
   let selFinals: number[] = [];
-  let autoMsg = '';
+  /** Processo autónomo a decorrer (também entre dois passos). */
+  let auto = false;
+  /** Passo a correr neste momento. */
+  let runningStep: RunStep | null = null;
+  /** Problema e desenho tal como estavam no arranque: a análise usa-os até ao fim. */
+  let frozen: StudyDef | null = null;
+  let frozenModel = '';
+  /** As definições da escolha mudaram depois de escolher. */
+  let selOutdated = false;
+  /** À espera da confirmação de "Reiniciar processo de análise". */
+  let confirmReset = false;
+  /** Último estado de cada passo (progresso, resumo ou erro). */
+  let msgs: Partial<Record<RunStep, { text: string; cls: '' | 'ok' | 'error' }>> = {};
   /** Nome de um cenário pelo seu número de ordem. */
   const scName = (i: number) => `${tr('Cenário', 'Scenario')} ${i + 1}`;
   /** Melhor objetivo do desenho inicial (para medir o ganho do ciclo sequencial). */
@@ -91,20 +106,56 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
     return d;
   };
 
-  const study = (): StudyDef => clone(store.model.study ?? defaultStudy(store.model));
+  const stepName = (x: StudyStep) =>
+    ({
+      problem: tr('1. Problema', '1. Problem'),
+      design: tr('2. Desenho inicial', '2. Initial design'),
+      sim: tr('3. Simular os cenários', '3. Simulate the scenarios'),
+      seq: tr('4. Ciclo sequencial', '4. Sequential loop'),
+      sel: tr('5. Escolher o melhor', '5. Pick the best'),
+    })[x];
+  /** Mostra o progresso no próprio passo e na barra de cima, sem redesenhar a vista. */
+  const progress = (step: RunStep, text: string) => {
+    msgs[step] = { text, cls: '' };
+    el.querySelectorAll<HTMLElement>(`[data-msg=${step}]`).forEach((x) => (x.textContent = text));
+  };
+  /** Apaga os resultados e o relatório e volta ao passo 1. O problema e as definições ficam. */
+  const reset = () => {
+    design = null;
+    result = null;
+    seq = null;
+    iters = [];
+    initialCount = 0;
+    sel = null;
+    selFinals = [];
+    selOutdated = false;
+    frozen = null;
+    confirmReset = false;
+    msgs = {};
+    report.reset();
+    render();
+    el.scrollTop = 0;
+  };
+  /** Arranca a análise: fixa o problema e o desenho e gera os cenários. */
+  const start = (s: StudyDef) => {
+    frozen = clone(s);
+    frozenModel = modelFingerprint(store.model, s);
+    msgs = {};
+    design = newDesign(s);
+  };
+
+  const study = (): StudyDef => {
+    const s = clone(store.model.study ?? defaultStudy(store.model));
+    return frozen ? { ...clone(frozen), sequential: s.sequential, selection: s.selection } : s;
+  };
   const save = (fn: (s: StudyDef) => string | void) => {
     const err = store.edit((m) => {
-      const s = clone(m.study ?? defaultStudy(m));
+      const s = study();
       const e = fn(s);
       if (e) return e;
       m.study = s;
     });
     if (err) onMessage(err, true);
-    design = null;
-    result = null;
-    seq = null;
-    iters = [];
-    sel = null;
     render();
   };
 
@@ -128,12 +179,39 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
     const statOpts = (sel: string) =>
       [...new Set([...stats, sel])].filter(Boolean).map((n) => `<option value="${esc(n)}" ${n === sel ? 'selected' : ''}>${esc(n)}</option>`).join('');
     const paramOpts = (sel: string) => params.map(([n]) => `<option value="${esc(n)}" ${n === sel ? 'selected' : ''}>${esc(n)}</option>`).join('');
-    const errs = validateStudy(m, s);
+    const errs = frozen ? [] : validateStudy(m, s);
+    const modelChanged = !!frozen && modelFingerprint(m, s) !== frozenModel;
+    const flow = studyFlow({
+      problemErrors: errs.length > 0,
+      hasDesign: !!design,
+      hasSim: !!result,
+      hasSeq: !!seq,
+      hasSel: !!sel,
+      selOutdated,
+      running: runningStep,
+      auto,
+      modelChanged,
+      hasFinalists: finals.length > 0,
+    });
+    /** Etiqueta ao lado do título de cada passo. */
+    const tag = (x: StudyStep) => {
+      const st = flow.steps[x];
+      if (!flow.started) return '';
+      const txt = { done: tr('Concluído', 'Done'), next: tr('Passo seguinte', 'Next step'), run: tr('A correr', 'Running'), wait: tr('A aguardar', 'Waiting') }[st];
+      return `<span class="step-tag ${st}">${txt}</span>`;
+    };
+    const status = (x: RunStep, fallback: string) =>
+      `<span class="status ${msgs[x]?.cls ?? ''}" data-msg="${x}">${msgs[x] ? esc(msgs[x]!.text) : fallback}</span>`;
+    const lockNote = flow.started ? `<p class="lock-note small">${tr('Bloqueado durante a análise. Para mudar, use "Reiniciar processo de análise".', 'Locked during the analysis. To change it, use "Restart analysis process".')}</p>` : '';
+    const runBtn = (x: RunStep, label: string) => `<button type="button" class="btn ${flow.next === x ? 'primary' : ''}" data-s="${x}" ${flow.next === x ? '' : 'disabled'}>${label}</button>`;
 
     el.innerHTML = `
+      ${guideBar(flow, errs.length > 0, modelChanged)}
       <div class="study-cols">
-      <section class="study-card">
-        <h3>1. Problema</h3>
+      <section class="study-card" data-card="problem">
+        <h3>1. Problema ${tag('problem')}</h3>
+        ${lockNote}
+        <fieldset class="plain-set" ${flow.started ? 'disabled' : ''}>
         <h4>Parâmetros a variar</h4>
         ${params.length === 0 ? '<p class="muted small">O modelo não tem parâmetros. Crie-os no separador Modelo e use-os nas propriedades dos blocos.</p>' : ''}
         <table class="study-table"><thead><tr><th></th><th>Parâmetro</th><th>Mínimo</th><th>Máximo</th><th>Inteiro</th></tr></thead><tbody>
@@ -170,52 +248,56 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
           )
           .join('')}
         <button type="button" class="link-btn" data-add="cons">+ restrição</button>
+        </fieldset>
         ${errs.length ? `<p class="status error small">${errs.map(esc).join('<br>')}</p>` : ''}
       </section>
 
-      <section class="study-card">
-        <h3>2. Desenho inicial: hipercubo latino</h3>
-        <div class="param-grid">
+      <section class="study-card" data-card="design">
+        <h3>2. Desenho inicial: hipercubo latino ${tag('design')}</h3>
+        ${lockNote}
+        <fieldset class="plain-set" ${flow.started ? 'disabled' : ''}><div class="param-grid">
           <label><span>Cenários</span><input data-d="points" value="${s.points ?? 10 * Math.max(1, k)}" inputmode="numeric"></label>
           <label><span>Réplicas por cenário</span><input data-d="replications" value="${s.replications ?? 10}" inputmode="numeric"></label>
           <label><span>Semente</span><input data-d="seed" value="${s.seed ?? 1}" inputmode="numeric"></label>
           <label><span>Duração</span><input data-d="length" value="${s.length ?? 10000}" inputmode="decimal"></label>
           <label><span>Aquecimento</span><input data-d="warmup" value="${s.warmup ?? 1000}" inputmode="decimal"></label>
-        </div>
+        </div></fieldset>
         <p class="muted small">Regra prática: cerca de 10 cenários por parâmetro. Todos os cenários usam as mesmas sementes (números aleatórios comuns).</p>
-        <p class="muted small">${tr('Depois deste clique tudo corre sozinho até ao resultado final: gera o desenho, simula os cenários, corre o ciclo sequencial (kriging e melhoria esperada) e escolhe o melhor com', 'After this click everything runs by itself up to the final result: it generates the design, simulates the scenarios, runs the sequential loop (kriging and expected improvement) and picks the best with')} ${sm === 'OCBA' ? 'OCBA' : 'KN'}. ${tr('No fim pode mudar o método de escolha (passo 5) e repetir só essa parte.', 'At the end you can change the selection method (step 5) and repeat only that part.')}</p>
-        <div class="row-line"><button type="button" class="btn primary big" data-s="auto" ${errs.length || running ? 'disabled' : ''}>▶ ${tr('Analisar tudo', 'Analyse everything')}</button>
-          <button type="button" class="btn" data-s="design" ${errs.length ? 'disabled' : ''}>${tr('Só gerar o desenho (passo a passo)', 'Only generate the design (step by step)')}</button></div>
-        <p class="status auto-status">${autoMsg}</p>
+        <div class="start-choices">
+          <div><button type="button" class="btn primary big" data-s="auto" ${flow.canStart ? '' : 'disabled'}>▶ ${tr('Processo autónomo', 'Autonomous process')}</button>
+            <p class="muted small">${tr('Faz tudo seguido até à recomendação final, com a escolha por', 'Does everything in one go up to the final recommendation, choosing with')} ${sm}.</p></div>
+          <div><button type="button" class="btn big" data-s="design" ${flow.canStart ? '' : 'disabled'}>${tr('Processo passo-a-passo', 'Step-by-step process')}</button>
+            <p class="muted small">${tr('Gera o desenho e pára. Depois avança um passo de cada vez, com tempo para ver cada resultado.', 'Generates the design and stops. Then you move one step at a time, with time to look at each result.')}</p></div>
+        </div>
         ${sel ? `<p class="best-line final-line">${tr('Resultado final:', 'Final result:')} <strong>${esc(scName(selFinals[sel.best]))}</strong> (${esc(ptLabel(s, sel.systems[sel.best].point))}), ${tr('objetivo', 'objective')} ${fmtNum(sel.systems[sel.best].mean, 3)}, ${tr('escolhido por', 'chosen by')} ${sel.method}.</p>` : ''}
         <div class="design-out"></div>
       </section>
       <div class="report-slot"></div>
 
-      <section class="study-card wide">
-        <h3>3. Simular os cenários</h3>
-        <div class="row-line"><button type="button" class="btn primary" data-s="run" ${errs.length || !design ? 'disabled' : ''}>${tr('Simular', 'Simulate')} ${design ? design.points.length : ''} ${tr('cenários', 'scenarios')}</button>
-          ${running ? '<button type="button" class="btn" data-s="stop">Interromper</button>' : ''}<span class="status study-status"></span></div>
+      <section class="study-card wide ${flow.steps.sim}" data-card="sim">
+        <h3>3. Simular os cenários ${tag('sim')}</h3>
+        <div class="row-line">${runBtn('sim', `${tr('Simular', 'Simulate')} ${design ? design.points.length : ''} ${tr('cenários', 'scenarios')}`)}
+          ${status('sim', design ? '' : tr('Disponível depois do passo 2.', 'Available after step 2.'))}</div>
         <div class="result-out"></div>
       </section>
 
-      <section class="study-card wide">
-        <h3>4. Ciclo sequencial: kriging estocástico e melhoria esperada</h3>
+      <section class="study-card wide ${flow.steps.seq}" data-card="seq">
+        <h3>4. Ciclo sequencial: kriging estocástico e melhoria esperada ${tag('seq')}</h3>
         <p class="muted small">Ajusta uma superfície (kriging estocástico) aos cenários já simulados, escolhe onde a melhoria esperada é maior (com a probabilidade de cumprir as restrições), simula e repete. Pára quando a melhoria esperada fica abaixo da tolerância em duas iterações seguidas ou se chega ao máximo de cenários. Não é preciso escolher pontos.</p>
-        <div class="param-grid">
+        <fieldset class="plain-set" ${seq || flow.busy || modelChanged ? 'disabled' : ''}><div class="param-grid">
           <label><span>Cenários por iteração</span><input data-q="batch" value="${s.sequential?.batch ?? 1}" inputmode="numeric"></label>
           <label><span>Máximo de cenários</span><input data-q="maxScenarios" value="${s.sequential?.maxScenarios ?? (s.points ?? 10 * Math.max(1, k)) + 10 * Math.max(1, k)}" inputmode="numeric"></label>
           <label><span>Tolerância (%)</span><input data-q="tolerance" value="${(s.sequential?.tolerance ?? 0.001) * 100}" inputmode="decimal"></label>
-        </div>
-        <div class="row-line"><button type="button" class="btn primary" data-s="seq" ${!result || running ? 'disabled' : ''}>Iniciar ciclo</button>
-          <span class="status seq-status">${result ? '' : 'Simule primeiro o desenho inicial (passo 3).'}</span></div>
+        </div></fieldset>
+        <div class="row-line">${runBtn('seq', tr('Iniciar ciclo', 'Start loop'))}
+          ${status('seq', result ? '' : tr('Disponível depois do passo 3.', 'Available after step 3.'))}</div>
         <div class="seq-out"></div>
       </section>
 
-      <section class="study-card wide">
-        <h3>5. Escolher o melhor com garantia estatística</h3>
+      <section class="study-card wide ${flow.steps.sel}" data-card="sel">
+        <h3>5. Escolher o melhor com garantia estatística ${tag('sel')}</h3>
         <p class="muted small">Ficam como finalistas os cenários admissíveis cujo intervalo de confiança se sobrepõe ao do melhor. Depois simulam-se réplicas novas e independentes das anteriores (com números aleatórios comuns entre finalistas). <strong>KN</strong> (Kim e Nelson) acrescenta réplicas uma a uma e elimina os piores até sobrar um, garantindo com probabilidade 1 − α que o escolhido está a menos de δ do verdadeiro melhor. <strong>OCBA</strong> reparte um orçamento fixo de réplicas pelos cenários mais renhidos e indica a probabilidade aproximada de a escolha estar certa.</p>
-        <div class="param-grid">
+        <fieldset class="plain-set" ${flow.busy || modelChanged ? 'disabled' : ''}><div class="param-grid">
           <label><span>Método</span><select data-r="method"><option value="KN" ${sm === 'KN' ? 'selected' : ''}>KN (zona de indiferença)</option><option value="OCBA" ${sm === 'OCBA' ? 'selected' : ''}>OCBA (orçamento fixo)</option></select></label>
           <label><span>Máximo de finalistas</span><input data-r="finalists" value="${s.selection?.finalists ?? 5}" inputmode="numeric"></label>
           <label><span>Réplicas iniciais (n₀)</span><input data-r="n0" value="${s.selection?.n0 ?? 10}" inputmode="numeric"></label>
@@ -223,9 +305,17 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
             ? `<label><span>Diferença irrelevante δ</span><input data-r="delta" value="${s.selection?.delta ?? defDelta}" inputmode="decimal"></label>
                <label><span>Confiança 1 − α (%)</span><input data-r="alpha" value="${100 - (s.selection?.alpha ?? 0.05) * 100}" inputmode="decimal"></label>`
             : `<label><span>Orçamento total de réplicas</span><input data-r="budget" value="${s.selection?.budget ?? 200}" inputmode="numeric"></label>`}
-        </div>
-        <div class="row-line"><button type="button" class="btn primary" data-s="select" ${!result || running || !finals.length ? 'disabled' : ''}>Escolher o melhor</button>
-          <span class="status sel-status">${!result ? 'Simule primeiro os cenários (passo 3 ou 4).' : finals.length ? `${finals.length} finalistas: ${finals.map((i) => `${esc(scName(i))} (${esc(ptLabel(s, result!.scenarios[i].point))})`).join(' · ')}` : 'Nenhum cenário admissível.'}</span></div>
+        </div></fieldset>
+        <div class="row-line">${runBtn('sel', sel ? tr('Repetir a escolha', 'Repeat the choice') : tr('Escolher o melhor', 'Pick the best'))}
+          ${status(
+            'sel',
+            !seq
+              ? tr('Disponível depois do passo 4.', 'Available after step 4.')
+              : finals.length
+                ? `${finals.length} ${tr('finalistas', 'finalists')}: ${finals.map((i) => `${esc(scName(i))} (${esc(ptLabel(s, result!.scenarios[i].point))})`).join(' · ')}`
+                : tr('Nenhum cenário admissível.', 'No feasible scenario.'),
+          )}</div>
+        ${sel && !flow.busy && !modelChanged ? `<p class="muted small">${selOutdated ? tr('As definições mudaram: o resultado em baixo ainda é o da escolha anterior.', 'The settings changed: the result below is still from the previous choice.') : tr('Para repetir só a escolha, mude o método ou outra definição deste passo.', 'To repeat only the choice, change the method or another setting of this step.')}</p>` : ''}
         <div class="sel-out"></div>
       </section>
       </div>`;
@@ -234,19 +324,34 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
     bindDefinition();
     if (design) renderDesign(s, design);
     if (result) renderResult(s, result);
-    el.querySelector('[data-s=design]')!.addEventListener('click', () => {
-      design = newDesign(s);
-      result = null;
+    const on = (q: string, fn: () => void) => el.querySelectorAll(q).forEach((b) => b.addEventListener('click', fn));
+    on('[data-s=design]', () => {
+      start(s);
       render();
     });
-    el.querySelector('[data-s=run]')!.addEventListener('click', () => void simulate(s));
-    el.querySelectorAll('[data-s=stop]').forEach((b) => b.addEventListener('click', () => running?.cancel()));
-    el.querySelector('[data-s=seq]')!.addEventListener('click', () => void sequential(s));
-    el.querySelector('[data-s=select]')!.addEventListener('click', () => void select(s, finals, defDelta));
-    el.querySelector('[data-s=auto]')!.addEventListener('click', () => void auto());
+    on('[data-s=sim]', () => void simulate(s));
+    on('[data-s=seq]', () => void sequential(s));
+    on('[data-s=sel]', () => void select(s, finals, defDelta));
+    on('[data-s=auto]', () => void runAll(s));
+    on('[data-g=stop]', () => running?.cancel());
+    on('[data-g=reset]', () => {
+      // Só pede confirmação quando há simulações feitas para perder
+      if (!result) return reset();
+      confirmReset = true;
+      render();
+      el.querySelector<HTMLElement>('[data-g=reset-yes]')?.focus();
+    });
+    on('[data-g=reset-yes]', reset);
+    on('[data-g=reset-no]', () => {
+      confirmReset = false;
+      render();
+    });
+    el.querySelectorAll<HTMLElement>('[data-goto]').forEach((b) =>
+      b.addEventListener('click', () => el.querySelector(`[data-card=${b.dataset.goto}]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })),
+    );
     el.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-r]').forEach((inp) =>
       inp.addEventListener('change', () => {
-        const keep = { result, design, seq, iters, initialCount, sel };
+        const before = JSON.stringify(study().selection ?? {});
         save((st) => {
           const q = (st.selection ??= {});
           const key = inp.dataset.r!;
@@ -265,14 +370,16 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
             q.n0 = Math.round(v);
           } else q[key as 'budget' | 'finalists'] = Math.max(key === 'finalists' ? 2 : 1, Math.round(v));
         });
-        ({ result, design, seq, iters, initialCount, sel } = keep);
-        render();
+        if (sel && JSON.stringify(study().selection ?? {}) !== before) {
+          selOutdated = true;
+          delete msgs.sel;
+          render();
+        }
       }),
     );
     if (sel) renderSel(s);
     el.querySelectorAll<HTMLInputElement>('[data-q]').forEach((inp) =>
       inp.addEventListener('change', () => {
-        const keep = { result, design, seq, iters, initialCount, sel };
         save((st) => {
           const v = Number(inp.value.replace(',', '.'));
           if (!Number.isFinite(v) || v <= 0) return 'Valor inválido.';
@@ -280,11 +387,43 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
           if (inp.dataset.q === 'tolerance') q.tolerance = v / 100;
           else q[inp.dataset.q as 'batch' | 'maxScenarios'] = Math.round(v);
         });
-        ({ result, design, seq, iters, initialCount, sel } = keep);
-        render();
       }),
     );
     if (iters.length) renderSeq(s);
+  }
+
+  /** Barra fixa no topo: os cinco passos, o que fazer a seguir e o reinício. */
+  function guideBar(f: FlowState, problemErrors: boolean, modelChanged: boolean): string {
+    const short: Record<StudyStep, string> = {
+      problem: tr('Problema', 'Problem'),
+      design: tr('Desenho', 'Design'),
+      sim: tr('Simulação', 'Simulation'),
+      seq: tr('Ciclo', 'Loop'),
+      sel: tr('Escolha', 'Choice'),
+    };
+    const word = { done: tr('concluído', 'done'), next: tr('passo seguinte', 'next step'), run: tr('a correr', 'running'), wait: tr('a aguardar', 'waiting') };
+    const link = (x: StudyStep) => `<button type="button" class="link-btn" data-goto="${x}">${stepName(x)}</button>`;
+    let msg: string;
+    if (confirmReset) msg = tr('Reiniciar apaga os resultados e o relatório. O problema e as definições ficam.', 'Restarting deletes the results and the report. The problem and the settings are kept.');
+    else if (f.busy) msg = `${runningStep ? `${tr('A correr:', 'Running:')} <strong>${stepName(runningStep)}</strong>. <span data-msg="${runningStep}">${esc(msgs[runningStep]?.text ?? '')}</span>` : tr('A preparar o passo seguinte…', 'Preparing the next step…')}`;
+    else if (modelChanged) msg = `<span class="warn-text">${tr('O modelo mudou desde o início desta análise. Reinicie o processo para analisar o modelo atual.', 'The model changed since this analysis started. Restart the process to analyse the current model.')}</span>`;
+    else if (f.noFeasible) msg = `<span class="warn-text">${tr('Nenhum cenário cumpre as restrições. Reinicie o processo e reveja as restrições ou os intervalos.', 'No scenario meets the constraints. Restart the process and review the constraints or the ranges.')}</span>`;
+    else if (f.finished) msg = `${tr('Análise concluída. Veja a escolha em', 'Analysis finished. See the choice in')} ${link('sel')}.`;
+    else if (f.next) msg = `${tr('Passo seguinte:', 'Next step:')} ${link(f.next)}`;
+    else if (problemErrors) msg = `${tr('Comece por completar', 'Start by completing')} ${link('problem')}.`;
+    else msg = `${tr('Reveja', 'Review')} ${link('problem')} ${tr('e', 'and')} ${link('design')}. ${tr('Depois escolha o processo autónomo ou o passo-a-passo.', 'Then choose the autonomous or the step-by-step process.')}`;
+    const btns = confirmReset
+      ? `<button type="button" class="btn danger-outline" data-g="reset-yes">${tr('Reiniciar', 'Restart')}</button><button type="button" class="btn" data-g="reset-no">${tr('Cancelar', 'Cancel')}</button>`
+      : f.busy
+        ? `<button type="button" class="btn" data-g="stop">${tr('Interromper', 'Stop')}</button>`
+        : `<button type="button" class="btn" data-g="reset" ${f.started ? '' : 'disabled'}>↺ ${tr('Reiniciar processo de análise', 'Restart analysis process')}</button>`;
+    return `<div class="guide-bar"><div class="guide-in">
+      <ol class="guide-steps">${STUDY_STEPS.map(
+        (x, i) => `<li class="${f.steps[x]}"${f.steps[x] === 'next' || f.steps[x] === 'run' ? ' aria-current="step"' : ''}><button type="button" data-goto="${x}" aria-label="${stepName(x)}: ${word[f.steps[x]]}"><i>${f.steps[x] === 'done' ? '✓' : i + 1}</i><span>${short[x]}</span></button></li>`,
+      ).join('')}</ol>
+      <p class="guide-msg" aria-live="polite">${msg}</p>
+      <div class="guide-btns">${btns}</div>
+    </div></div>`;
   }
 
   function bindDefinition(): void {
@@ -403,16 +542,15 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
       onMessage(`O modelo tem problemas: ${problems[0]}`, true);
       return false;
     }
-    const status = () => el.querySelector<HTMLElement>('.study-status');
     reportSimStart(report, s, design.points.length);
     const job = runStudyInWorker(clone(store.model), s, design.points, (d, t) => {
-      const st = status();
-      if (st) st.textContent = `Cenário ${d} de ${t}…`;
+      progress('sim', tr(`Cenário ${d} de ${t}…`, `Scenario ${d} of ${t}…`));
       report.doing('sim', tr(`A simular: cenário ${d} de ${t}…`, `Simulating: scenario ${d} of ${t}…`));
     });
     running = job;
+    runningStep = 'sim';
+    msgs.sim = { text: tr('A simular…', 'Simulating…'), cls: '' };
     render();
-    status()!.textContent = 'A simular…';
     try {
       result = await job.promise;
       initialCount = result.scenarios.length;
@@ -423,23 +561,23 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
       iters = [];
       sel = null;
       running = null;
+      runningStep = null;
+      const took = fmtNum(result.elapsedMs / 1000, 1);
+      msgs.sim = { text: tr(`${initialCount} cenários em ${took} s.`, `${initialCount} scenarios in ${took} s.`), cls: 'ok' };
       render();
-      status()!.className = 'status ok study-status';
-      status()!.textContent = `${result.scenarios.length} cenários em ${(result.elapsedMs / 1000).toFixed(1)} s.`;
       return true;
     } catch (e) {
       running = null;
+      runningStep = null;
       report.fail('sim', (e as Error).message);
+      msgs.sim = { text: (e as Error).message, cls: 'error' };
       render();
-      status()!.className = 'status error study-status';
-      status()!.textContent = (e as Error).message;
       return false;
     }
   }
 
   async function sequential(s: StudyDef): Promise<boolean> {
     if (!result || running) return false;
-    const st = () => el.querySelector<HTMLElement>('.seq-status');
     const base = seq ? seq.scenarios : result.scenarios.slice(0, initialCount || result.scenarios.length);
     if (!seq) iters = [];
     const opts = {
@@ -453,13 +591,12 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
       iters.push(info);
       reportSeqIter(report, s, info);
       renderSeq(s);
-      const x = st();
-      if (x) x.textContent = `Iteração ${info.iteration}: ${info.scenarios + info.added.length} cenários…`;
+      progress('seq', tr(`Iteração ${info.iteration}: ${info.scenarios + info.added.length} cenários…`, `Iteration ${info.iteration}: ${info.scenarios + info.added.length} scenarios…`));
     });
     running = job;
+    runningStep = 'seq';
+    msgs.seq = { text: tr('A ajustar o kriging…', 'Fitting the kriging…'), cls: '' };
     render();
-    st()!.innerHTML = 'A ajustar o kriging… <button type="button" class="btn" data-s="stop2">Interromper</button>';
-    st()!.querySelector('[data-s=stop2]')!.addEventListener('click', () => job.cancel());
     try {
       seq = await job.promise;
       iters = seq.iterations;
@@ -468,16 +605,17 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
       reportSeqDone(report, s, seq, initialCount, designBest, scName);
       sel = null;
       running = null;
+      runningStep = null;
+      const took = fmtNum(seq.elapsedMs / 1000, 1);
+      msgs.seq = { text: `${seq.stopReason} ${tr(`${seq.scenarios.length} cenários no total, ${took} s.`, `${seq.scenarios.length} scenarios in total, ${took} s.`)}`, cls: 'ok' };
       render();
-      st()!.className = 'status ok seq-status';
-      st()!.textContent = `${seq.stopReason} ${seq.scenarios.length} cenários no total, ${(seq.elapsedMs / 1000).toFixed(1)} s.`;
       return true;
     } catch (e) {
       running = null;
+      runningStep = null;
       report.fail('seq', (e as Error).message);
+      msgs.seq = { text: (e as Error).message, cls: 'error' };
       render();
-      st()!.className = 'status error seq-status';
-      st()!.textContent = (e as Error).message;
       return false;
     }
   }
@@ -485,69 +623,62 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
   async function select(s: StudyDef, finals: number[], defDelta: number): Promise<boolean> {
     if (!result || running || !finals.length) return false;
     selFinals = finals;
-    const st = () => el.querySelector<HTMLElement>('.sel-status');
     const method = s.selection?.method ?? 'KN';
     const opts = { method, delta: s.selection?.delta ?? defDelta, alpha: s.selection?.alpha ?? 0.05, n0: s.selection?.n0 ?? 10, budget: s.selection?.budget ?? 200 };
     selDelta = opts.delta;
     const points = finals.map((i) => result!.scenarios[i].point);
     reportSelStart(report, finals, opts, scName);
     const job = runSelectionInWorker(clone(store.model), s, points, opts, (d, t) => {
-      const x = st()?.querySelector('span');
-      if (x) x.textContent = method === 'KN' ? `Réplica ${d}: ${t} em competição…` : `${d} de ${t} réplicas…`;
-      report.doing('sel', method === 'KN' ? tr(`Réplica ${d}: ${t} finalistas ainda em competição…`, `Replication ${d}: ${t} finalists still competing…`) : tr(`${d} de ${t} réplicas…`, `${d} of ${t} replications…`));
+      const text = method === 'KN' ? tr(`Réplica ${d}: ${t} finalistas ainda em competição…`, `Replication ${d}: ${t} finalists still competing…`) : tr(`${d} de ${t} réplicas…`, `${d} of ${t} replications…`);
+      progress('sel', text);
+      report.doing('sel', text);
     });
     running = job;
+    runningStep = 'sel';
     sel = null;
+    selOutdated = false;
+    msgs.sel = { text: tr('A simular…', 'Simulating…'), cls: '' };
     render();
-    st()!.innerHTML = '<span>A simular…</span> <button type="button" class="btn" data-s="stop3">Interromper</button>';
-    st()!.querySelector('[data-s=stop3]')!.addEventListener('click', () => job.cancel());
     try {
       sel = await job.promise;
       running = null;
+      runningStep = null;
       report.doing('sel', tr(`${sel.totalReplications} réplicas novas simuladas.`, `${sel.totalReplications} new replications simulated.`));
       reportSelDone(report, sel, finals, scName);
       reportFinal(report, store.model, s, result, sel, finals, { initialCount: initialCount || result.scenarios.length, sequential: !!seq, delta: opts.delta }, scName);
+      const took = fmtNum(sel.elapsedMs / 1000, 1);
+      msgs.sel = { text: tr(`${sel.totalReplications} réplicas em ${took} s.`, `${sel.totalReplications} replications in ${took} s.`), cls: 'ok' };
       render();
-      st()!.className = 'status ok sel-status';
-      st()!.textContent = `${sel.totalReplications} réplicas em ${(sel.elapsedMs / 1000).toFixed(1)} s.`;
       return true;
     } catch (e) {
       running = null;
+      runningStep = null;
       report.fail('sel', (e as Error).message);
+      msgs.sel = { text: (e as Error).message, cls: 'error' };
       render();
-      st()!.className = 'status error sel-status';
-      st()!.textContent = (e as Error).message;
       return false;
     }
   }
 
-  /** Análise automática: desenho → simulação → ciclo sequencial → escolha do melhor. */
-  async function auto(): Promise<void> {
-    const s = study();
-    const say = (m: string) => {
-      autoMsg = m;
-      const x = el.querySelector<HTMLElement>('.auto-status');
-      if (x) x.textContent = m;
-    };
-    say('1/4 A gerar o desenho…');
-    design = newDesign(s);
-    result = null;
-    seq = null;
-    iters = [];
-    sel = null;
-    render();
-    say('2/4 A simular os cenários do desenho…');
-    if (!(await simulate(s))) return say('Parou na simulação dos cenários (ver passo 3).');
-    say('3/4 Ciclo sequencial (kriging e melhoria esperada)…');
-    if (!(await sequential(s))) return say('Parou no ciclo sequencial (ver passo 4).');
-    const finals = pickFinalists(s, result!.scenarios, s.selection?.finalists ?? 5);
-    if (!finals.length) return say('Nenhum cenário cumpre as restrições.');
-    const b = result!.best >= 0 ? result!.scenarios[result!.best].summary.mean : 0;
-    say(`4/4 A escolher o melhor entre ${finals.length} finalistas…`);
-    if (!(await select(s, finals, Number((Math.abs(b) * 0.01 || 0.01).toPrecision(2))))) return say('Parou na escolha do melhor (ver passo 5).');
-    say(`Concluída: ${result!.scenarios.length} cenários simulados.`);
-    render();
-    el.querySelector('.final-line')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  /**
+   * Processo autónomo: desenho → simulação → ciclo sequencial → escolha do melhor. Se for
+   * interrompido, o que já está feito fica e pode continuar-se passo-a-passo a partir daí.
+   */
+  async function runAll(s: StudyDef): Promise<void> {
+    if (auto || running) return;
+    auto = true;
+    let ok = false;
+    try {
+      start(s);
+      if (!(await simulate(s)) || !(await sequential(s))) return;
+      const finals = pickFinalists(s, result!.scenarios, s.selection?.finalists ?? 5);
+      const b = result!.best >= 0 ? result!.scenarios[result!.best].summary.mean : 0;
+      ok = await select(s, finals, Number((Math.abs(b) * 0.01 || 0.01).toPrecision(2)));
+    } finally {
+      auto = false;
+      render();
+    }
+    if (ok) el.querySelector('.final-line')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
   }
 
   function renderSel(s: StudyDef): void {
