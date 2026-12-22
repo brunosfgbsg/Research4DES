@@ -1,7 +1,7 @@
 /**
  * Experiências tradicionais: o utilizador escolhe parâmetros, escreve os cenários (um por linha),
- * simula-os todos com as mesmas sementes e compara-os (t emparelhado com Bonferroni), com apoio à
- * decisão por soma ponderada e por AHP.
+ * simula-os todos com as mesmas sementes e compara-os (t emparelhado com Bonferroni). A decisão é uma
+ * soma ponderada de notas entre um valor "mau" e um "bom"; o AHP serve só para obter os pesos.
  */
 import { instanceProps, resolveType, type Model, type PropValue, type ObjectTypeDef } from './model';
 import { BASE_LIBRARY } from './library';
@@ -42,8 +42,13 @@ export interface Indicator {
 
 export interface Criterion {
   key: string;
+  /** Peso escrito pelo utilizador (%). */
   weight: number;
   better: 'lower' | 'higher';
+  /** Valor que merece nota 0. */
+  bad?: number;
+  /** Valor que merece nota 1. */
+  good?: number;
 }
 
 export interface TradExperiment {
@@ -52,6 +57,9 @@ export interface TradExperiment {
   referenceId?: string;
   indicators?: Indicator[];
   criteria?: Criterion[];
+  /** Origem dos pesos: escritos ou calculados pelas comparações do AHP. */
+  weightMode?: 'manual' | 'ahp';
+  /** Comparações do AHP entre indicadores (chave: pairKey). */
   ahp?: Record<string, number>;
   replications?: number;
   length?: number;
@@ -291,41 +299,58 @@ export function bestScenario(series: { scenarioId: string; values: number[] }[],
 }
 
 // ---------------------------------------------------------------------------
-// Decisão: soma ponderada com normalização mín.–máx.
+// Decisão: soma ponderada de notas entre um valor "mau" e um "bom"
 // ---------------------------------------------------------------------------
 
 export interface DecisionRow {
   scenarioId: string;
   name: string;
+  /** Pontuação de 0 a 100. */
   score: number;
+  /** Parte da pontuação que vem de cada critério (nota × peso). */
   parts: number[];
   notes: number[];
   rank: number;
+  /** % das réplicas em que o cenário fica em 1.º lugar. */
   firstShare: number;
-  repMean: number;
-  repHalfWidth: number;
+  /** A pontuação não se distingue estatisticamente da do primeiro. */
+  tied: boolean;
+}
+
+export interface Decision {
+  ranking: DecisionRow[];
+  /** Cenários sem valor em algum critério: ficam fora do ranking. */
+  noData: { scenarioId: string; name: string }[];
 }
 
 export const weightSum = (c: Criterion[]) => c.reduce((a, x) => a + (Number.isFinite(x.weight) ? x.weight : 0), 0);
 export const weightsOk = (c: Criterion[]) => c.length > 0 && Math.abs(weightSum(c) - 100) < 0.01 && c.every((x) => x.weight >= 0);
 
-/** Notas 0–1 (1 = melhor). Se todos têm o mesmo valor, todos têm 1. */
-export function normalize(values: number[], better: Criterion['better']): number[] {
-  const ok = values.filter(Number.isFinite);
-  if (!ok.length) return values.map(() => NaN);
-  const min = Math.min(...ok);
-  const max = Math.max(...ok);
-  const span = max - min;
-  return values.map((v) => (!Number.isFinite(v) ? NaN : span <= 1e-12 * Math.max(1, Math.abs(max)) ? 1 : better === 'lower' ? (max - v) / span : (v - min) / span));
+export type LimitsState = 'ok' | 'missing' | 'equal' | 'reversed';
+
+/** Verifica os valores "mau" e "bom" e se concordam com o sentido do critério. */
+export function limitsState(c: Criterion): LimitsState {
+  if (c.bad === undefined || c.good === undefined || !Number.isFinite(c.bad) || !Number.isFinite(c.good)) return 'missing';
+  if (c.bad === c.good) return 'equal';
+  return c.good > c.bad === (c.better === 'higher') ? 'ok' : 'reversed';
 }
 
-function scores(matrix: number[][], criteria: Criterion[]) {
-  const notes = matrix.map((vals, c) => normalize(vals, criteria[c].better));
-  const n = matrix[0]?.length ?? 0;
-  return Array.from({ length: n }, (_, s) => {
-    const parts = criteria.map((cr, c) => (Number.isFinite(notes[c][s]) ? notes[c][s] * cr.weight : 0));
-    return { notes: notes.map((x) => x[s]), parts, score: parts.reduce((a, b) => a + b, 0) };
-  });
+/** Nota de 0 (no valor mau, ou pior) a 1 (no valor bom, ou melhor), linear entre os dois. */
+export function note(value: number, bad: number, good: number): number {
+  return Number.isFinite(value) ? Math.min(1, Math.max(0, (value - bad) / (good - bad))) : NaN;
+}
+
+/**
+ * Ponto de partida para os valores "mau" e "bom": de zero ao dobro do cenário de referência, que fica
+ * a meio da escala. Não depende dos outros cenários. Sem referência diferente de zero não há sugestão.
+ */
+export function suggestLimits(key: string, reference: number, better: Criterion['better']): { bad: number; good: number } | null {
+  if (!Number.isFinite(reference) || reference === 0) return null;
+  const round = (v: number) => Number(v.toPrecision(3));
+  const low = round(reference - Math.abs(reference));
+  let high = round(reference + Math.abs(reference));
+  if (key.endsWith('.Utilizacao')) high = Math.min(1, high);
+  return better === 'lower' ? { bad: high, good: low } : { bad: low, good: high };
 }
 
 function ranks(values: number[]): number[] {
@@ -335,55 +360,80 @@ function ranks(values: number[]): number[] {
   return rank;
 }
 
-export function decide(results: TradResults, criteria: Criterion[]): DecisionRow[] {
-  const sc = results.scenarios;
-  if (!sc.length || !criteria.length) return [];
-  const main = scores(criteria.map((cr) => sc.map((s) => rowOf(s, cr.key)?.summary.mean ?? NaN)), criteria);
-  const wins = sc.map(() => 0);
-  const repScores: number[][] = sc.map(() => []);
+/**
+ * Ordena os cenários pela pontuação das médias. A mesma pontuação, calculada réplica a réplica, dá o
+ * teste ao primeiro lugar (t emparelhado com Bonferroni contra cada um dos outros).
+ */
+export function decide(results: TradResults, criteria: Criterion[]): Decision {
+  if (!criteria.length || criteria.some((c) => limitsState(c) !== 'ok')) return { ranking: [], noData: [] };
+  const scoreOf = (notes: number[]) => notes.reduce((a, x, k) => a + x * criteria[k].weight, 0);
+  const all = results.scenarios.map((s) => {
+    const rows = criteria.map((c) => rowOf(s, c.key));
+    const at = (get: (r: ScenarioRow) => number) =>
+      criteria.map((c, k) => {
+        const row = rows[k];
+        return row ? note(get(row), c.bad!, c.good!) : NaN;
+      });
+    const notes = at((r) => r.summary.mean);
+    return {
+      scenarioId: s.scenarioId,
+      name: s.name,
+      notes,
+      score: scoreOf(notes),
+      reps: Array.from({ length: results.replications }, (_, r) => scoreOf(at((row) => row.perReplication[r]))),
+    };
+  });
+  const valid = all.filter((s) => Number.isFinite(s.score));
+  const noData = all.filter((s) => !Number.isFinite(s.score)).map(({ scenarioId, name }) => ({ scenarioId, name }));
+  if (!valid.length) return { ranking: [], noData };
+
+  const wins = valid.map(() => 0);
+  let counted = 0;
   for (let r = 0; r < results.replications; r++) {
-    const sr = scores(criteria.map((cr) => sc.map((s) => rowOf(s, cr.key)?.perReplication[r] ?? NaN)), criteria).map((x) => x.score);
-    sr.forEach((v, i) => repScores[i].push(v));
-    const best = Math.max(...sr);
-    const winners = sr.map((v, i) => (v >= best - 1e-9 ? i : -1)).filter((i) => i >= 0);
+    const v = valid.map((s) => s.reps[r]);
+    if (!v.every(Number.isFinite)) continue;
+    counted++;
+    const best = Math.max(...v);
+    const winners = v.flatMap((x, i) => (x >= best - 1e-9 ? [i] : []));
     for (const i of winners) wins[i] += 1 / winners.length;
   }
-  const rank = ranks(main.map((x) => x.score));
-  return main
-    .map((x, i) => ({ x, i }))
-    .sort((a, b) => b.x.score - a.x.score)
-    .map(({ x, i }) => {
-      const v = repScores[i];
-      const m = avg(v);
-      const sd = v.length > 1 ? Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / (v.length - 1)) : NaN;
-      return {
-        scenarioId: sc[i].scenarioId,
-        name: sc[i].name,
-        score: x.score,
-        parts: x.parts,
-        notes: x.notes,
-        rank: rank[i],
-        firstShare: results.replications ? (wins[i] / results.replications) * 100 : NaN,
-        repMean: m,
-        repHalfWidth: v.length > 1 ? studentTQuantile(1 - (1 - results.confidence) / 2, v.length - 1) * (sd / Math.sqrt(v.length)) : NaN,
-      };
-    });
+  const rank = ranks(valid.map((s) => s.score));
+  const order = valid.map((s, i) => ({ s, i })).sort((a, b) => b.s.score - a.s.score);
+  const first = order[0].s;
+  const worse = new Set(
+    compareScenarios(first.reps, order.slice(1).map(({ s }) => ({ scenarioId: s.scenarioId, values: s.reps })), results.confidence, 'higher')
+      .filter((c) => c.verdict === 'worse')
+      .map((c) => c.scenarioId),
+  );
+  return {
+    noData,
+    ranking: order.map(({ s, i }) => ({
+      scenarioId: s.scenarioId,
+      name: s.name,
+      score: s.score,
+      notes: s.notes,
+      parts: s.notes.map((x, k) => x * criteria[k].weight),
+      rank: rank[i],
+      firstShare: counted ? (wins[i] / counted) * 100 : NaN,
+      tied: s !== first && !worse.has(s.scenarioId),
+    })),
+  };
 }
 
 // ---------------------------------------------------------------------------
-// AHP (Saaty)
+// AHP (Saaty): pesos dos indicadores a partir de comparações duas a duas
 // ---------------------------------------------------------------------------
 
 const RI = [0, 0, 0, 0.58, 0.9, 1.12, 1.24, 1.32, 1.41, 1.45, 1.49, 1.51, 1.48, 1.56, 1.57, 1.59];
 export const pairKey = (a: string, b: string) => `${a}||${b}`;
-/** Escala das comparações dos indicadores: 1, 5 e 9 (e os inversos). */
-export const SAATY_VALUES = [9, 5, 1, 1 / 5, 1 / 9];
 
+/** Aproxima à escala de Saaty: de 1 a 9 e os seus inversos. */
 export function snapSaaty(a: number): number {
   if (!(a > 0)) return 1;
-  return SAATY_VALUES.reduce((best, v) => (Math.abs(Math.log(v / a)) < Math.abs(Math.log(best / a)) ? v : best));
+  return a >= 1 ? Math.min(9, Math.round(a)) : 1 / Math.min(9, Math.round(1 / a));
 }
 
+/** Quantas vezes `a` é mais importante do que `b` (1 se ainda não foi comparado). */
 export function judgment(stored: Record<string, number> | undefined, a: string, b: string): number {
   const v = stored?.[pairKey(a, b)];
   if (v !== undefined && v > 0) return snapSaaty(v);
@@ -424,59 +474,35 @@ export function criteriaMatrix(criteria: Criterion[], stored: Record<string, num
   return criteria.map((a) => criteria.map((b) => (a.key === b.key ? 1 : judgment(stored, a.key, b.key))));
 }
 
-export function alternativesMatrix(values: number[], better: Criterion['better']): number[][] {
-  const note = normalize(values, better).map((x) => (Number.isFinite(x) ? x : 0));
-  return note.map((a) => note.map((b) => (a >= b ? 1 + 8 * (a - b) : 1 / (1 + 8 * (b - a)))));
+/** Comparação que mais se afasta dos pesos calculados, e o valor da escala que concordaria com eles. */
+export function worstJudgment(m: number[][], weights: number[]): { i: number; j: number; suggested: number } | null {
+  let worst: { i: number; j: number; suggested: number } | null = null;
+  let max = 0;
+  for (let i = 0; i < m.length; i++)
+    for (let j = i + 1; j < m.length; j++) {
+      const suggested = snapSaaty(weights[i] / weights[j]);
+      const gap = Math.abs(Math.log((m[i][j] * weights[j]) / weights[i]));
+      if (gap > max && Math.abs(suggested - m[i][j]) > 1e-9) {
+        max = gap;
+        worst = { i, j, suggested };
+      }
+    }
+  return worst;
 }
 
-export interface AhpRow {
-  scenarioId: string;
-  name: string;
-  priority: number;
-  parts: number[];
-  local: number[];
-  rank: number;
-  firstShare: number;
+/** Percentagens com duas casas que somam exatamente 100. */
+export function toPercent(weights: number[]): number[] {
+  const total = weights.reduce((a, b) => a + b, 0);
+  const w = weights.map((x) => Math.round((x / total) * 10000) / 100);
+  const top = w.indexOf(Math.max(...w));
+  if (top >= 0) w[top] = +(w[top] + 100 - w.reduce((a, b) => a + b, 0)).toFixed(2);
+  return w;
 }
 
-export interface AhpResult {
-  criteria: Priorities;
-  local: Priorities[];
-  ranking: AhpRow[];
-}
-
-export function ahp(results: TradResults, criteria: Criterion[], stored: Record<string, number> | undefined): AhpResult | null {
-  const sc = results.scenarios;
-  if (sc.length < 2 || criteria.length === 0) return null;
-  const crit = priorities(criteriaMatrix(criteria, stored));
-  const global = (vals: number[][]) => {
-    const loc = criteria.map((c, k) => priorities(alternativesMatrix(vals[k], c.better)));
-    const pr = sc.map((_, s) => criteria.reduce((a, _c, k) => a + crit.weights[k] * loc[k].weights[s], 0));
-    return { loc, pr };
-  };
-  const main = global(criteria.map((c) => sc.map((s) => rowOf(s, c.key)?.summary.mean ?? NaN)));
-  const wins = sc.map(() => 0);
-  for (let r = 0; r < results.replications; r++) {
-    const { pr } = global(criteria.map((c) => sc.map((s) => rowOf(s, c.key)?.perReplication[r] ?? NaN)));
-    const best = Math.max(...pr);
-    const winners = pr.map((v, i) => (v >= best - 1e-12 ? i : -1)).filter((i) => i >= 0);
-    for (const i of winners) wins[i] += 1 / winners.length;
-  }
-  const rank = ranks(main.pr);
-  return {
-    criteria: crit,
-    local: main.loc,
-    ranking: main.pr
-      .map((p, i) => ({ p, i }))
-      .sort((a, b) => b.p - a.p)
-      .map(({ i }) => ({
-        scenarioId: sc[i].scenarioId,
-        name: sc[i].name,
-        priority: main.pr[i],
-        local: main.loc.map((l) => l.weights[i]),
-        parts: main.loc.map((l, k) => crit.weights[k] * l.weights[i]),
-        rank: rank[i],
-        firstShare: results.replications ? (wins[i] / results.replications) * 100 : NaN,
-      })),
-  };
+/** Critérios com os pesos em vigor: os escritos ou os do AHP. */
+export function effectiveCriteria(exp: TradExperiment): Criterion[] {
+  const criteria = exp.criteria ?? [];
+  if (exp.weightMode !== 'ahp' || !criteria.length) return criteria;
+  const w = toPercent(priorities(criteriaMatrix(criteria, exp.ahp)).weights);
+  return criteria.map((c, i) => ({ ...c, weight: w[i] }));
 }

@@ -655,13 +655,22 @@ html, body, #app { height: 100dvh; }
 .dec-actions { display: flex; gap: 6px; }
 .decision-winner { font-size: 15px; margin: 6px 0 10px; }
 .ahp-pair { padding: 8px 0; border-bottom: 1px solid var(--border); }
-.ahp-names { display: flex; justify-content: space-between; gap: 10px; font-size: 13.5px; }
-.ahp-names .win { font-weight: 700; color: var(--ok); }
 .ahp-scale { display: flex; gap: 4px; margin: 6px 0; }
 .ahp-scale button { flex: 1; padding: 7px 0; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 6px; cursor: pointer; font: inherit; }
 .ahp-scale button.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.ahp-who button { flex: 1 1 0; min-width: 0; padding: 7px 6px; font-size: 13px; line-height: 1.25; overflow-wrap: anywhere; }
+.ahp-who button:nth-child(2) { flex: 0 0 64px; }
 .ahp-verdict { font-size: 13px; color: var(--muted); }
+.dec-row { display: flex; justify-content: space-between; align-items: center; gap: 6px 12px; flex-wrap: wrap; padding: 7px 0; border-bottom: 1px solid var(--border); }
+.dec-name { flex: 1 1 200px; min-width: 0; }
+.dec-row .dec-opts { flex-wrap: wrap; gap: 6px 10px; }
+.dec-row .dec-opts label { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+.dec-weight .dec-name { flex-basis: 120px; }
+.dec-note { flex-basis: 100%; margin: 0; color: var(--muted); }
+.dec-note.bad { color: var(--error); }
+.results tr.tie td { background: color-mix(in srgb, var(--warn) 10%, var(--surface)); }
 @media (max-width: 600px) {
+  .dec-row select { flex: 1 1 100%; }
   .exp-tabs button { padding: 9px 9px; font-size: 13px; }
   .exp-run { grid-template-columns: 1fr 1fr !important; }
 }
@@ -745,7 +754,7 @@ html, body { overscroll-behavior: none; }
   .canvas-wrap.flow-on .zoom-bar { right: calc(min(360px, 48vw) + 20px); }
 }
 @media (max-width: 760px) {
-  .exp-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; }
+  .exp-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
   .exp-tabs button { padding: 7px 4px; font-size: 12.5px; line-height: 1.25; white-space: normal; text-align: center; }
 }
 .param-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -754,7 +763,7 @@ html, body { overscroll-behavior: none; }
 @media (max-width: 420px) {
   .toolbar .btn { padding: 4px 7px; font-size: 13px; }
   .toolbar [data-act=help] .lbl { display: none; }
-  .exp-tabs { grid-template-columns: repeat(4, auto); justify-content: space-between; }
+  .exp-tabs { grid-template-columns: repeat(3, auto); justify-content: space-between; }
   .exp-tabs button { padding: 6px 3px; font-size: 12px; }
 }
 @media (max-width: 900px) {
@@ -898,7 +907,7 @@ html, body { overscroll-behavior: none; }
 
 .help-title { cursor: help; text-decoration: underline dotted var(--muted); text-decoration-thickness: 1px; text-underline-offset: 3px; -webkit-user-select: none; user-select: none; justify-self: start; align-self: flex-start; }
 .help-title:hover { color: var(--accent); }
-.subfield .help-title, .step-field .help-title, .check .help-title { align-self: center; }
+.dec-opts .help-title, .subfield .help-title, .step-field .help-title, .check .help-title { align-self: center; }
 .help-pop { position: fixed; z-index: 100; width: max-content; max-width: min(290px, calc(100vw - 16px)); padding: 10px 40px 10px 12px; background: var(--surface); color: var(--text); border: 1px solid var(--accent); border-radius: 8px; box-shadow: var(--shadow); font-size: 13.5px; line-height: 1.4; }
 .help-pop p { margin: 3px 0 0; }
 .help-pop .icon-btn { position: absolute; top: 6px; right: 6px; }

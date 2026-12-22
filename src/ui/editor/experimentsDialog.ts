@@ -1,7 +1,7 @@
 /**
  * Experiências tradicionais: o utilizador escolhe os parâmetros a variar, escreve os cenários, simula-os
- * todos com as mesmas sementes e analisa-os em sete separadores (Parâmetros, Cenários, Resultados,
- * Gráficos, Comparação, Decisão e AHP). Os resultados ficam guardados no dispositivo, por modelo.
+ * todos com as mesmas sementes e analisa-os em seis separadores (Parâmetros, Cenários, Resultados,
+ * Gráficos, Comparação e Decisão). Os resultados ficam guardados no dispositivo, por modelo.
  */
 import type { EditorStore } from '../../app/editorStore';
 import { locale, tr } from '../../app/i18n';
@@ -9,24 +9,27 @@ import { runTradInWorker } from '../../app/runner';
 import {
   BASE_ID,
   CUSTOM,
-  SAATY_VALUES,
-  ahp,
   bestScenario,
   compareScenarios,
   criteriaMatrix,
   decide,
   defaultBetter,
+  effectiveCriteria,
   emptyExperiment,
   experimentConfig,
   judgment,
+  limitsState,
   listParameters,
   pairKey,
   priorities,
   resolveIndicators,
   rowOf,
   scenarioValue,
+  suggestLimits,
+  toPercent,
   weightSum,
   weightsOk,
+  worstJudgment,
   type Criterion,
   type ExpParam,
   type Indicator,
@@ -36,11 +39,12 @@ import {
   type TradResults,
   type TradScenario,
 } from '../../engine';
+import { helpTitle } from '../helpPop';
 import { statLabel } from '../statLabels';
 import { esc } from '../util';
 import { openModal } from './dialogs';
 
-type Tab = 'params' | 'scen' | 'res' | 'charts' | 'cmp' | 'dec' | 'ahp';
+type Tab = 'params' | 'scen' | 'res' | 'charts' | 'cmp' | 'dec';
 const TABS: [Tab, () => string][] = [
   ['params', () => tr('Parâmetros', 'Parameters')],
   ['scen', () => tr('Cenários', 'Scenarios')],
@@ -48,7 +52,6 @@ const TABS: [Tab, () => string][] = [
   ['charts', () => tr('Evoluções gráficas', 'Charts')],
   ['cmp', () => tr('Comparação', 'Comparison')],
   ['dec', () => tr('Decisão', 'Decision')],
-  ['ahp', () => 'AHP'],
 ];
 
 let lastTab: Tab = 'params';
@@ -165,7 +168,7 @@ export function openExperiments(store: EditorStore): void {
       if (b.dataset.tab === tab) b.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     });
     const y = host.scrollTop;
-    const r = { params: renderParams, scen: renderScenarios, res: renderResults, charts: renderCharts, cmp: renderCompare, dec: renderDecision, ahp: renderAhp }[tab];
+    const r = { params: renderParams, scen: renderScenarios, res: renderResults, charts: renderCharts, cmp: renderCompare, dec: renderDecision }[tab];
     r();
     host.querySelectorAll<HTMLElement>('[data-go]').forEach((b) => b.addEventListener('click', () => go(b.dataset.go as Tab)));
     host.scrollTop = y;
@@ -660,17 +663,12 @@ export function openExperiments(store: EditorStore): void {
     `<button type="button" class="link-btn" data-method>${showMethod ? tr('Esconder o método', 'Hide the method') : tr('Como é calculado?', 'How is it calculated?')}</button>`;
   const wireMethod = () => host.querySelector('[data-method]')?.addEventListener('click', () => ((showMethod = !showMethod), render()));
 
-  function rankingTable(rows: { name: string; rank: number; value: number; firstShare: number; parts: number[] }[], crit: Criterion[], valueLabel: string, asPct: boolean): string {
-    return `<div class="table-scroll"><table class="results exp-rank"><thead><tr><th>#</th><th class="sticky">${tr('Cenário', 'Scenario')}</th>
-      <th class="num">${valueLabel}</th><th class="num">${tr('1.º lugar em', '1st place in')}</th>${crit.map((c) => `<th class="num">${esc(label(c.key))}</th>`).join('')}</tr></thead>
-      <tbody>${rows
-        .map(
-          (r) => `<tr class="${r.rank === 1 ? 'best' : ''}"><td>${r.rank}</td><td class="sticky">${esc(r.name)}</td>
-          <td class="num"><strong>${asPct ? `${pct(r.value * 100)}%` : pct(r.value)}</strong></td><td class="num">${pct(r.firstShare, 0)}%</td>
-          ${r.parts.map((p) => `<td class="num">${asPct ? `${pct(p * 100)}%` : pct(p)}</td>`).join('')}</tr>`,
-        )
-        .join('')}</tbody></table></div>`;
-  }
+  let pickOpen: boolean | null = null;
+
+  const setCrit = (fn: (c: Criterion[]) => Criterion[], redraw = true) => setExp((e) => ({ ...e, criteria: fn(e.criteria ?? []) }), redraw);
+  const meanOf = (s: TradResults['scenarios'][number], key: string) => rowOf(s, key)?.summary.mean ?? NaN;
+  /** Valores "mau" e "bom" sugeridos a partir do cenário de referência. */
+  const suggested = (key: string, better: Criterion['better']) => suggestLimits(key, meanOf(refScenario(), key), better) ?? {};
 
   function renderDecision(): void {
     if (!results) {
@@ -679,167 +677,83 @@ export function openExperiments(store: EditorStore): void {
     }
     const R = results;
     const criteria = exp().criteria ?? [];
+    const byAhp = exp().weightMode === 'ahp';
     const rows = R.scenarios[0]?.rows ?? [];
-    const rowKeys = new Set(rows.map((r) => r.key));
     const sections = [...new Set(rows.map((r) => r.section))];
-    const chosen = new Map(criteria.map((c) => [c.key, c]));
-    const sum = weightSum(criteria);
-    const ok = weightsOk(criteria);
-    const valid = criteria.every((c) => rowKeys.has(c.key));
-    const ranking = ok && valid ? decide(R, criteria) : [];
+    const chosen = new Set(criteria.map((c) => c.key));
+    const orphans = criteria.filter((c) => !rows.some((r) => r.key === c.key));
     host.innerHTML = `${staleBox()}<p class="muted">${tr(
-      'Escolha os indicadores que contam para a decisão, o peso de cada um (a soma tem de dar 100%) e se é melhor ter menos ou mais. A app dá a cada cenário uma pontuação de 0 a 100 e ordena-os.',
-      'Choose the indicators that count for the decision, the weight of each (they must add up to 100%) and whether lower or higher is better. The app gives each scenario a score from 0 to 100 and ranks them.',
+      'Escolha os indicadores que contam para a decisão, diga que valor seria mau e que valor seria bom em cada um, e dê-lhes pesos. A app dá a cada cenário uma pontuação de 0 a 100 e ordena-os.',
+      'Choose the indicators that count for the decision, say which value would be bad and which would be good for each, and give them weights. The app gives each scenario a score from 0 to 100 and ranks them.',
     )} ${methodLink()}</p>
-    ${
-      showMethod
-        ? `<div class="exp-method muted">${tr(
-            '<p><strong>1. Nota de 0 a 1 em cada indicador.</strong> O cenário com o melhor valor tem 1, o pior tem 0 e os outros ficam proporcionalmente no meio. Se todos tiverem o mesmo valor, todos têm 1.</p><p><strong>2. Pontuação = Σ nota × peso</strong> (de 0 a 100).</p><p><strong>3. Robustez.</strong> Como os cenários usaram as mesmas sementes, o cálculo repete-se em cada réplica. “1.º lugar em” diz em que % das réplicas o cenário ficou à frente: perto de 100% é uma escolha segura.</p><p>As notas são relativas aos cenários simulados: acrescentar ou retirar um cenário pode mudar as notas dos outros.</p>',
-            '<p><strong>1. Mark from 0 to 1 for each indicator.</strong> The scenario with the best value gets 1, the worst gets 0 and the others fall proportionally in between. If all have the same value, all get 1.</p><p><strong>2. Score = Σ mark × weight</strong> (from 0 to 100).</p><p><strong>3. Robustness.</strong> Since the scenarios used the same seeds, the calculation is repeated for each replication. “1st place in” tells in what % of the replications the scenario came first: close to 100% is a safe choice.</p><p>Marks are relative to the simulated scenarios: adding or removing a scenario can change the marks of the others.</p>',
-          )}</div>`
-        : ''
-    }
-    <section class="exp-section"><h4>${tr('Critérios', 'Criteria')}</h4>
+    ${showMethod ? methodText() : ''}
+    <details class="exp-inds dec-pick" ${pickOpen ?? !criteria.length ? 'open' : ''}><summary>${tr('1. Indicadores que contam', '1. Indicators that count')} (${criteria.length})</summary>
     ${sections
       .map(
         (sec) => `<div class="dec-group"><div class="dec-group-title">${esc(sectionName(sec))}</div>${rows
           .filter((r) => r.section === sec)
-          .map((r) => {
-            const c = chosen.get(r.key);
-            return `<div class="dec-crit ${c ? 'on' : ''}"><label><input type="checkbox" data-crit="${esc(r.key)}" ${c ? 'checked' : ''}><span>${esc(sec === CUSTOM ? label(r.key) : statLabel(r.stat))}</span></label>
-            ${
-              c
-                ? `<span class="dec-opts"><input type="number" min="0" step="any" inputmode="decimal" data-w="${esc(c.key)}" value="${c.weight}"><span>%</span>
-                <select data-dbetter="${esc(c.key)}">${betterOptions(c.better, false)}</select></span>`
-                : ''
-            }</div>`;
-          })
+          .map(
+            (r) => `<div class="dec-crit ${chosen.has(r.key) ? 'on' : ''}"><label><input type="checkbox" data-crit="${esc(r.key)}" ${chosen.has(r.key) ? 'checked' : ''}><span>${esc(sec === CUSTOM ? label(r.key) : statLabel(r.stat))}</span></label></div>`,
+          )
           .join('')}</div>`,
       )
-      .join('')}
-    ${valid ? '' : `<p class="status error">${tr('Há critérios sem resultados (o modelo mudou). Retire-os ou simule de novo.', 'Some criteria have no results (the model changed). Remove them or simulate again.')}</p>`}
-    <div class="dec-sum ${ok ? 'ok' : 'bad'}">${
-      criteria.length === 0
-        ? tr('Escolha pelo menos um indicador.', 'Choose at least one indicator.')
-        : `${tr('Soma dos pesos:', 'Sum of weights:')} <strong>${pct(sum, 2)}%</strong>${ok ? ' ✓' : sum < 100 ? tr(` (faltam ${pct(100 - sum, 2)}%)`, ` (${pct(100 - sum, 2)}% missing)`) : tr(` (sobram ${pct(sum - 100, 2)}%)`, ` (${pct(sum - 100, 2)}% too much)`)}`
-    }
-      ${criteria.length ? `<span class="dec-actions"><button type="button" class="btn small-btn" data-equal>${tr('Pesos iguais', 'Equal weights')}</button>${!ok && sum > 0 ? `<button type="button" class="btn small-btn" data-rescale>${tr('Ajustar para 100%', 'Adjust to 100%')}</button>` : ''}</span>` : ''}
-    </div></section>
+      .join('')}</details>
     ${
-      ranking.length
-        ? `<section class="exp-section"><h4>${tr('Ranking', 'Ranking')}</h4>
-        <p class="decision-winner">🏆 <strong>${esc(ranking[0].name)}</strong> ${ranking.filter((r) => r.rank === 1).length > 1 ? tr('empatado em 1.º lugar', 'tied in 1st place') : tr('é o cenário recomendado', 'is the recommended scenario')} (${pct(ranking[0].score)} ${tr('pontos', 'points')}, ${tr('1.º lugar em', '1st place in')} ${pct(ranking[0].firstShare, 0)}% ${tr('das réplicas', 'of the replications')}).</p>
-        ${rankingTable(ranking.map((r) => ({ name: r.name, rank: r.rank, value: r.score, firstShare: r.firstShare, parts: r.parts })), criteria, tr('Pontuação', 'Score'), false)}
-        <p class="muted small">${tr('As colunas dos indicadores mostram a parte da pontuação que vem de cada um (nota × peso).', 'The indicator columns show the part of the score that comes from each one (mark × weight).')}</p></section>`
+      orphans.length
+        ? `<p class="status error">${tr('Sem resultados para:', 'No results for:')} ${esc(orphans.map((c) => label(c.key)).join(', '))}. ${tr('O modelo mudou: retire estes indicadores ou simule de novo.', 'The model changed: remove these indicators or simulate again.')} <button type="button" class="link-btn" data-drop>${tr('Retirar', 'Remove')}</button></p>`
         : ''
-    }`;
+    }
+    ${criteria.length ? `${limitsSection(criteria)}${weightsSection(criteria, byAhp)}<section class="exp-section" data-live="rank"></section>` : ''}`;
     wireMethod();
-    const setCrit = (fn: (c: Criterion[]) => Criterion[], redraw = true) => setExp((e) => ({ ...e, criteria: fn(e.criteria ?? []) }), redraw);
+    refreshDecision();
+
+    const pick = host.querySelector<HTMLDetailsElement>('.dec-pick')!;
+    pick.addEventListener('toggle', () => (pickOpen = pick.open));
     host.querySelectorAll<HTMLInputElement>('[data-crit]').forEach((c) =>
       c.addEventListener('change', () => {
         const key = c.dataset.crit!;
-        setCrit((list) => (c.checked ? [...list, { key, weight: 0, better: defaultBetter(key) === 'higher' ? 'higher' : 'lower' }] : list.filter((x) => x.key !== key)));
+        const better = defaultBetter(key) === 'higher' ? 'higher' : 'lower';
+        pickOpen = true; // não fechar a lista enquanto se escolhe
+        setCrit((list) => (c.checked ? [...list, { key, weight: 0, better, ...suggested(key, better) }] : list.filter((x) => x.key !== key)));
+      }),
+    );
+    host.querySelector('[data-drop]')?.addEventListener('click', () => setCrit((list) => list.filter((c) => !orphans.some((o) => o.key === c.key))));
+
+    // Os campos de números só atualizam os avisos, a soma e o ranking, para não perder o foco.
+    const number = (i: HTMLInputElement) => (i.value.trim() === '' ? undefined : Number(i.value.replace(',', '.')));
+    host.querySelectorAll<HTMLInputElement>('[data-limit]').forEach((i) =>
+      i.addEventListener('change', () => {
+        const v = number(i);
+        setCrit((list) => list.map((x) => (x.key === i.dataset.key ? { ...x, [i.dataset.limit as 'bad' | 'good']: Number.isFinite(v) ? v : undefined } : x)), false);
+        refreshDecision();
       }),
     );
     host.querySelectorAll<HTMLInputElement>('[data-w]').forEach((i) =>
-      i.addEventListener('change', () => setCrit((list) => list.map((x) => (x.key === i.dataset.w ? { ...x, weight: Math.max(0, Number(i.value.replace(',', '.')) || 0) } : x)))),
+      i.addEventListener('change', () => {
+        setCrit((list) => list.map((x) => (x.key === i.dataset.w ? { ...x, weight: Math.max(0, number(i) || 0) } : x)), false);
+        refreshDecision();
+      }),
     );
     host.querySelectorAll<HTMLSelectElement>('[data-dbetter]').forEach((s) =>
-      s.addEventListener('change', () => setCrit((list) => list.map((x) => (x.key === s.dataset.dbetter ? { ...x, better: s.value as Criterion['better'] } : x)))),
-    );
-    host.querySelector('[data-equal]')?.addEventListener('click', () =>
-      setCrit((c) => {
-        const n = c.length;
-        const base = Math.floor((100 / n) * 100) / 100;
-        return c.map((x, i) => ({ ...x, weight: i === n - 1 ? +(100 - base * (n - 1)).toFixed(2) : base }));
+      s.addEventListener('change', () => {
+        const better = s.value as Criterion['better'];
+        // ao trocar o sentido, o que era mau passa a ser bom
+        setCrit((list) => list.map((x) => (x.key === s.dataset.dbetter ? { ...x, better, ...(limitsState({ ...x, better }) === 'reversed' ? { bad: x.good, good: x.bad } : {}) } : x)));
       }),
     );
-    host.querySelector('[data-rescale]')?.addEventListener('click', () =>
-      setCrit((c) => {
-        const s = weightSum(c);
-        if (s <= 0) return c;
-        const w = c.map((x) => Math.round((x.weight / s) * 10000) / 100);
-        const diff = +(100 - w.reduce((a, b) => a + b, 0)).toFixed(2);
-        return c.map((x, i) => ({ ...x, weight: i === c.length - 1 ? +(w[i] + diff).toFixed(2) : w[i] }));
-      }),
+    host.querySelector('[data-suggest]')?.addEventListener('click', () => setCrit((list) => list.map((c) => ({ ...c, ...suggested(c.key, c.better) }))));
+    host.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((b) =>
+      b.addEventListener('click', () =>
+        setExp((e) => {
+          const weightMode = b.dataset.mode as 'manual' | 'ahp';
+          // ao voltar aos pesos escritos sem os ter preenchido, parte-se dos do AHP
+          const keep = weightMode === 'ahp' || weightsOk(e.criteria ?? []);
+          return { ...e, weightMode, criteria: keep ? e.criteria : effectiveCriteria(e) };
+        }),
+      ),
     );
-  }
-
-  // ---------- 7. AHP ----------
-  function renderAhp(): void {
-    if (!results) {
-      host.innerHTML = needResults();
-      return;
-    }
-    const R = results;
-    const criteria = exp().criteria ?? [];
-    const stored = exp().ahp;
-    const rowKeys = new Set((R.scenarios[0]?.rows ?? []).map((r) => r.key));
-    if (criteria.length === 0) {
-      host.innerHTML = `${staleBox()}<div class="exp-empty"><p>${tr('O AHP usa os indicadores escolhidos no separador Decisão.', 'AHP uses the indicators chosen in the Decision tab.')}</p>
-        <button type="button" class="btn primary" data-go="dec">${tr('Escolher indicadores', 'Choose indicators')}</button></div>`;
-      return;
-    }
-    if (criteria.some((c) => !rowKeys.has(c.key))) {
-      host.innerHTML = `${staleBox()}<p class="status error">${tr('Há indicadores do separador Decisão sem resultados (o modelo mudou). Retire-os ou simule de novo.', 'Some indicators of the Decision tab have no results (the model changed). Remove them or simulate again.')}</p>`;
-      return;
-    }
-    const SAATY: Record<number, string> = {
-      1: tr('igualmente importantes', 'equally important'),
-      5: tr('fortemente mais importante', 'strongly more important'),
-      9: tr('extremamente mais importante', 'extremely more important'),
-    };
-    const pairs: [number, number][] = [];
-    for (let i = 0; i < criteria.length; i++) for (let j = i + 1; j < criteria.length; j++) pairs.push([i, j]);
-    const crit = priorities(criteriaMatrix(criteria, stored));
-    const res = ahp(R, criteria, stored);
-    host.innerHTML = `${staleBox()}<p class="muted">${tr(
-      'AHP (Analytic Hierarchy Process): compare os indicadores escolhidos no separador Decisão, dois a dois. A app calcula os pesos e a consistência dos seus julgamentos e ordena os cenários.',
-      'AHP (Analytic Hierarchy Process): compare the indicators chosen in the Decision tab, two at a time. The app computes the weights and the consistency of your judgements and ranks the scenarios.',
-    )} ${methodLink()}</p>
-    ${
-      showMethod
-        ? `<div class="exp-method muted">${tr(
-            '<p><strong>1. Pesos dos indicadores.</strong> Escala de Saaty com três níveis: 1 = igual importância, 5 = fortemente mais importante, 9 = extremamente mais importante. Os botões da esquerda favorecem o primeiro indicador e os da direita o segundo. Os pesos são o vetor próprio principal da matriz de comparações.</p><p><strong>2. Consistência.</strong> RC = IC / IA, com IC = (λmáx − n)/(n − 1). Com RC abaixo de 10% os julgamentos são aceitáveis.</p><p><strong>3. Cenários.</strong> Em cada indicador, o melhor contra o pior vale 9, cenários iguais valem 1, e os restantes ficam proporcionalmente no meio.</p><p><strong>4. Prioridade global</strong> = Σ peso do indicador × prioridade do cenário. O cálculo repete-se em cada réplica para ver em que % delas cada cenário fica em 1.º lugar.</p>',
-            '<p><strong>1. Indicator weights.</strong> Saaty scale with three levels: 1 = equal importance, 5 = strongly more important, 9 = extremely more important. The buttons on the left favour the first indicator and those on the right the second. The weights are the principal eigenvector of the comparison matrix.</p><p><strong>2. Consistency.</strong> CR = CI / RI, with CI = (λmax − n)/(n − 1). With CR below 10% the judgements are acceptable.</p><p><strong>3. Scenarios.</strong> For each indicator, best against worst is worth 9, equal scenarios are worth 1, and the rest fall proportionally in between.</p><p><strong>4. Global priority</strong> = Σ indicator weight × scenario priority. The calculation is repeated for each replication to see in what % of them each scenario comes 1st.</p>',
-          )}</div>`
-        : ''
-    }
-    <section class="exp-section"><h4>${tr('Comparações par a par', 'Pairwise comparisons')}</h4>
-    ${criteria.length < 2 ? `<p class="muted">${tr('Com um só indicador não há comparações: o peso é 100%.', 'With a single indicator there are no comparisons: the weight is 100%.')}</p>` : ''}
-    ${pairs
-      .map(([i, j]) => {
-        const a = criteria[i].key;
-        const b = criteria[j].key;
-        const cur = judgment(stored, a, b);
-        const v = Math.round(cur >= 1 ? cur : 1 / cur);
-        const s = cur > 1 ? 1 : cur < 1 ? -1 : 0;
-        const who = s > 0 ? label(a) : s < 0 ? label(b) : null;
-        return `<div class="ahp-pair"><div class="ahp-names"><span class="${s > 0 ? 'win' : ''}">${esc(label(a))}</span><span class="${s < 0 ? 'win' : ''}">${esc(label(b))}</span></div>
-          <div class="ahp-scale" role="radiogroup">${SAATY_VALUES.map(
-            (x) =>
-              `<button type="button" role="radio" data-pair="${esc(a)}" data-pair-b="${esc(b)}" data-v="${x}" aria-checked="${Math.abs(cur - x) < 1e-9}" class="${Math.abs(cur - x) < 1e-9 ? 'active' : ''}">${x === 1 ? '1' : Math.round(x > 1 ? x : 1 / x)}</button>`,
-          ).join('')}</div>
-          <div class="ahp-verdict">${who ? `<strong>${esc(who)}</strong> ${tr('é', 'is')} ${SAATY[v]} (${v})` : `${tr('Os dois são', 'Both are')} ${SAATY[1]} (1)`}</div></div>`;
-      })
-      .join('')}</section>
-    <section class="exp-section"><h4>${tr('Pesos dos indicadores', 'Indicator weights')}</h4>
-      <div class="table-scroll"><table class="results"><thead><tr><th>${tr('Indicador', 'Indicator')}</th><th class="num">${tr('Peso AHP', 'AHP weight')}</th><th class="num">${tr('Peso na Decisão', 'Weight in Decision')}</th></tr></thead>
-      <tbody>${criteria.map((c, k) => `<tr><td>${esc(label(c.key))}</td><td class="num"><strong>${pct(crit.weights[k] * 100)}%</strong></td><td class="num">${pct(c.weight, 2)}%</td></tr>`).join('')}</tbody></table></div>
-      ${
-        criteria.length > 2
-          ? `<p class="status ${crit.consistent ? 'ok' : 'warn'}">${tr('Razão de consistência RC', 'Consistency ratio CR')} = ${pct(crit.cr * 100)}% ${crit.consistent ? tr('✓ aceitável (< 10%)', '✓ acceptable (< 10%)') : tr('⚠ acima de 10%: reveja as comparações', '⚠ above 10%: review the comparisons')} <span class="muted">(λ = ${pct(crit.lambdaMax, 3)})</span></p>`
-          : ''
-      }
-      <p><button type="button" class="btn small-btn" data-use-w>${tr('Usar os pesos do AHP no separador Decisão', 'Use the AHP weights in the Decision tab')}</button></p></section>
-    ${
-      res
-        ? `<section class="exp-section"><h4>${tr('Ranking AHP dos cenários', 'AHP scenario ranking')}</h4>
-        <p class="decision-winner">🏆 <strong>${esc(res.ranking[0].name)}</strong> ${res.ranking.filter((r) => r.rank === 1).length > 1 ? tr('empatado em 1.º lugar', 'tied in 1st place') : tr('é o cenário recomendado', 'is the recommended scenario')} (${tr('1.º lugar em', '1st place in')} ${pct(res.ranking[0].firstShare, 0)}% ${tr('das réplicas', 'of the replications')}).</p>
-        ${rankingTable(res.ranking.map((r) => ({ name: r.name, rank: r.rank, value: r.priority, firstShare: r.firstShare, parts: r.parts })), criteria, tr('Prioridade', 'Priority'), true)}</section>`
-        : `<p class="muted">${tr('Precisa de pelo menos dois cenários.', 'You need at least two scenarios.')}</p>`
-    }`;
-    wireMethod();
+    host.querySelector('[data-equal]')?.addEventListener('click', () => setCrit((c) => c.map((x, i) => ({ ...x, weight: toPercent(c.map(() => 1))[i] }))));
+    host.querySelector('[data-rescale]')?.addEventListener('click', () => setCrit((c) => (weightSum(c) > 0 ? c.map((x, i) => ({ ...x, weight: toPercent(c.map((y) => y.weight))[i] })) : c)));
     host.querySelectorAll<HTMLButtonElement>('[data-pair]').forEach((b) =>
       b.addEventListener('click', () =>
         setExp((e) => {
@@ -852,13 +766,164 @@ export function openExperiments(store: EditorStore): void {
         }),
       ),
     );
-    host.querySelector('[data-use-w]')?.addEventListener('click', () =>
-      setExp((e) => {
-        const w = crit.weights.map((x) => Math.round(x * 10000) / 100);
-        const diff = +(100 - w.reduce((a, b) => a + b, 0)).toFixed(2);
-        return { ...e, criteria: (e.criteria ?? []).map((c, i) => ({ ...c, weight: i === w.length - 1 ? +(w[i] + diff).toFixed(2) : w[i] })) };
-      }),
-    );
+  }
+
+  const methodText = () =>
+    `<div class="exp-method muted">${tr(
+      '<p><strong>1. Nota de 0 a 1 em cada indicador.</strong> O valor mau tem 0, o valor bom tem 1 e entre os dois a nota é proporcional. Para lá dos limites a nota fica em 0 ou em 1. As notas não dependem dos outros cenários: acrescentar ou retirar um não muda a pontuação dos restantes.</p><p><strong>2. Pesos.</strong> Escreva-os, ou compare os indicadores dois a dois e o AHP (Analytic Hierarchy Process) calcula-os: são o vetor próprio principal da matriz de comparações, na escala de Saaty de 1 a 9. A razão de consistência RC = IC / IA, com IC = (λmáx − n)/(n − 1), diz se as comparações se contradizem; abaixo de 10% é aceitável.</p><p><strong>3. Pontuação = Σ nota × peso</strong> (de 0 a 100).</p><p><strong>4. Confiança.</strong> A pontuação calcula-se também em cada réplica. O primeiro compara-se com cada um dos outros (t de Student emparelhado, com a correção de Bonferroni); os que não se distinguem dele ficam marcados com ≈. “1.º lugar em” diz em que % das réplicas o cenário ficou à frente.</p>',
+      '<p><strong>1. Mark from 0 to 1 for each indicator.</strong> The bad value gets 0, the good value gets 1 and in between the mark is proportional. Beyond the limits the mark stays at 0 or 1. Marks do not depend on the other scenarios: adding or removing one does not change the score of the rest.</p><p><strong>2. Weights.</strong> Type them, or compare the indicators two at a time and AHP (Analytic Hierarchy Process) computes them: they are the principal eigenvector of the comparison matrix, on the Saaty scale from 1 to 9. The consistency ratio CR = CI / RI, with CI = (λmax − n)/(n − 1), tells whether the comparisons contradict each other; below 10% is acceptable.</p><p><strong>3. Score = Σ mark × weight</strong> (from 0 to 100).</p><p><strong>4. Confidence.</strong> The score is also computed for each replication. The first is compared with each of the others (paired Student’s t, with the Bonferroni correction); those not distinguishable from it are marked with ≈. “1st place in” tells in what % of the replications the scenario came first.</p>',
+    )}</div>`;
+
+  function limitsSection(criteria: Criterion[]): string {
+    const R = results!;
+    const bad = helpTitle(tr('Mau', 'Bad'), tr('Valor a partir do qual o resultado já não serve. Vale 0 pontos neste indicador.', 'Value from which the result is no longer acceptable. It is worth 0 points in this indicator.'));
+    const good = helpTitle(tr('Bom', 'Good'), tr('Valor com que ficaria totalmente satisfeito. Vale a pontuação máxima neste indicador.', 'Value you would be fully satisfied with. It is worth the maximum score in this indicator.'));
+    return `<section class="exp-section"><h4>${tr('2. O que é mau e o que é bom', '2. What is bad and what is good')}</h4>
+      <p class="muted small">${tr(
+        `Os valores iniciais são uma sugestão: de zero ao dobro de ${esc(refScenario().name)}. Ajuste-os ao que é aceitável no seu sistema, porque influenciam o ranking.`,
+        `The initial values are a suggestion: from zero to twice ${esc(refScenario().name)}. Adjust them to what is acceptable in your system, because they influence the ranking.`,
+      )}</p>
+      ${criteria
+        .map((c) => {
+          const v = R.scenarios.map((s) => meanOf(s, c.key)).filter(Number.isFinite);
+          const field = (k: 'bad' | 'good', title: string, name: string) =>
+            `<label>${title}<input type="number" step="any" inputmode="decimal" data-limit="${k}" data-key="${esc(c.key)}" value="${c[k] ?? ''}" aria-label="${esc(`${label(c.key)}: ${name}`)}"></label>`;
+          return `<div class="dec-row"><div class="dec-name">${esc(label(c.key))}${v.length ? ` <span class="muted small">${tr('simulado:', 'simulated:')} ${fmt(Math.min(...v))} ${tr('a', 'to')} ${fmt(Math.max(...v))}</span>` : ''}</div>
+            <div class="dec-opts"><select data-dbetter="${esc(c.key)}" aria-label="${tr('Sentido do melhor', 'Better direction')}">${betterOptions(c.better, false)}</select>
+            ${field('bad', bad, tr('mau', 'bad'))}${field('good', good, tr('bom', 'good'))}</div>
+            <p class="dec-note small" data-note="${esc(c.key)}" hidden></p></div>`;
+        })
+        .join('')}
+      <div class="row-btns"><button type="button" class="btn small-btn" data-suggest>${tr('Repor os valores sugeridos', 'Reset to the suggested values')}</button></div></section>`;
+  }
+
+  function weightsSection(criteria: Criterion[], byAhp: boolean): string {
+    const mode = (m: string, on: boolean, text: string) => `<button type="button" role="radio" aria-checked="${on}" class="${on ? 'active' : ''}" data-mode="${m}">${text}</button>`;
+    return `<section class="exp-section"><h4>${tr('3. Pesos', '3. Weights')}</h4>
+      <div class="ahp-scale" role="radiogroup" aria-label="${tr('Origem dos pesos', 'Source of the weights')}">${mode('manual', !byAhp, tr('Escrever os pesos', 'Type the weights'))}${mode('ahp', byAhp, tr('Comparar dois a dois (AHP)', 'Compare in pairs (AHP)'))}</div>
+      ${
+        byAhp
+          ? ahpWeights(criteria)
+          : `${criteria.map((c) => `<label class="dec-row dec-weight"><span class="dec-name">${esc(label(c.key))}</span><span class="dec-opts"><input type="number" min="0" step="any" inputmode="decimal" data-w="${esc(c.key)}" value="${c.weight}"><span>%</span></span></label>`).join('')}
+            <div class="dec-sum"><span data-live="sum"></span><span class="dec-actions"><button type="button" class="btn small-btn" data-equal>${tr('Pesos iguais', 'Equal weights')}</button><button type="button" class="btn small-btn" data-rescale>${tr('Ajustar para 100%', 'Adjust to 100%')}</button></span></div>`
+      }</section>`;
+  }
+
+  /** Comparações par a par e os pesos que delas resultam. */
+  function ahpWeights(criteria: Criterion[]): string {
+    if (criteria.length < 2) return `<p class="muted">${tr('Com um só indicador não há comparações: o peso é 100%.', 'With a single indicator there are no comparisons: the weight is 100%.')}</p>`;
+    const SAATY = [
+      '',
+      '',
+      tr('ligeiramente mais importante', 'slightly more important'),
+      tr('moderadamente mais importante', 'moderately more important'),
+      tr('entre moderada e fortemente mais importante', 'moderately to strongly more important'),
+      tr('fortemente mais importante', 'strongly more important'),
+      tr('entre forte e muito fortemente mais importante', 'strongly to very strongly more important'),
+      tr('muito fortemente mais importante', 'very strongly more important'),
+      tr('entre muito forte e extremamente mais importante', 'very strongly to extremely more important'),
+      tr('extremamente mais importante', 'extremely more important'),
+    ];
+    const verdict = (a: string, b: string, v: number) =>
+      v === 1 ? tr('Os dois têm a mesma importância (1)', 'Both are equally important (1)') : `<strong>${esc(label(v > 1 ? a : b))}</strong> ${tr('é', 'is')} ${SAATY[Math.round(v > 1 ? v : 1 / v)]} (${Math.round(v > 1 ? v : 1 / v)})`;
+    const stored = exp().ahp;
+    const matrix = criteriaMatrix(criteria, stored);
+    const pr = priorities(matrix);
+    const worst = pr.consistent ? null : worstJudgment(matrix, pr.weights);
+    const pairs = criteria.flatMap((a, i) => criteria.slice(i + 1).map((b) => [a.key, b.key] as const));
+    const weights = effectiveCriteria(exp());
+    return `<p class="muted small">${tr('Em cada par, toque no indicador mais importante e diga quanto, de 2 a 9.', 'In each pair, tap the more important indicator and say by how much, from 2 to 9.')}</p>
+      ${pairs
+        .map(([a, b]) => {
+          const cur = judgment(stored, a, b);
+          const level = Math.round(cur >= 1 ? cur : 1 / cur);
+          const start = level > 1 ? level : 3;
+          const btn = (v: number, on: boolean, text: string) =>
+            `<button type="button" role="radio" data-pair="${esc(a)}" data-pair-b="${esc(b)}" data-v="${v}" aria-checked="${on}" class="${on ? 'active' : ''}">${text}</button>`;
+          return `<div class="ahp-pair"><div class="ahp-scale ahp-who" role="radiogroup">${btn(start, cur > 1, esc(label(a)))}${btn(1, cur === 1, tr('Iguais', 'Equal'))}${btn(1 / start, cur < 1, esc(label(b)))}</div>
+            ${cur === 1 ? '' : `<div class="ahp-scale" role="radiogroup">${[2, 3, 4, 5, 6, 7, 8, 9].map((k) => btn(cur > 1 ? k : 1 / k, k === level, String(k))).join('')}</div>`}
+            <div class="ahp-verdict">${verdict(a, b, cur)}</div></div>`;
+        })
+        .join('')}
+      <div class="table-scroll"><table class="results"><thead><tr><th>${tr('Indicador', 'Indicator')}</th><th class="num">${tr('Peso', 'Weight')}</th></tr></thead>
+      <tbody>${weights.map((c) => `<tr><td>${esc(label(c.key))}</td><td class="num"><strong>${pct(c.weight)}%</strong></td></tr>`).join('')}</tbody></table></div>
+      ${
+        criteria.length > 2
+          ? `<p class="status ${pr.consistent ? 'ok' : 'warn'}">${tr('Razão de consistência', 'Consistency ratio')}: ${pct(pr.cr * 100)}% ${
+              pr.consistent
+                ? tr('✓ as comparações são coerentes (abaixo de 10%)', '✓ the comparisons are coherent (below 10%)')
+                : tr('⚠ as comparações contradizem-se (10% ou mais), por isso os pesos são pouco fiáveis.', '⚠ the comparisons contradict each other (10% or more), so the weights are not very reliable.')
+            }</p>`
+          : ''
+      }
+      ${
+        worst
+          ? `<p class="small">${tr('Comece por rever', 'Start by reviewing')} ${esc(label(criteria[worst.i].key))} / ${esc(label(criteria[worst.j].key))}. ${tr('Pelas outras comparações, seria de esperar:', 'From the other comparisons, one would expect:')} ${verdict(criteria[worst.i].key, criteria[worst.j].key, worst.suggested)}.</p>`
+          : ''
+      }`;
+  }
+
+  /** Atualiza os avisos dos limites, a soma dos pesos e o ranking sem redesenhar os campos. */
+  function refreshDecision(): void {
+    const R = results;
+    const criteria = effectiveCriteria(exp());
+    if (!R || !criteria.length) return;
+    let limitsOk = true;
+    for (const c of criteria) {
+      const st = limitsState(c);
+      if (st !== 'ok') limitsOk = false;
+      const lo = Math.min(c.bad ?? NaN, c.good ?? NaN);
+      const hi = Math.max(c.bad ?? NaN, c.good ?? NaN);
+      const out = R.scenarios.filter((s) => meanOf(s, c.key) < lo || meanOf(s, c.key) > hi).map((s) => s.name);
+      const text = {
+        missing: tr('Preencha os dois valores.', 'Fill in both values.'),
+        equal: tr('O valor mau e o bom têm de ser diferentes.', 'The bad and good values must be different.'),
+        reversed: c.better === 'lower' ? tr('Se menos é melhor, o valor bom tem de ser menor do que o mau.', 'If lower is better, the good value must be lower than the bad one.') : tr('Se mais é melhor, o valor bom tem de ser maior do que o mau.', 'If higher is better, the good value must be higher than the bad one.'),
+        ok: out.length ? `${tr('Fora destes limites, com a nota mínima ou máxima:', 'Outside these limits, with the minimum or maximum mark:')} ${out.join(', ')}.` : '',
+      }[st];
+      const el = [...host.querySelectorAll<HTMLElement>('[data-note]')].find((x) => x.dataset.note === c.key);
+      if (el) {
+        el.textContent = text;
+        el.hidden = !text;
+        el.classList.toggle('bad', st !== 'ok');
+      }
+    }
+    const sum = weightSum(criteria);
+    const ok = weightsOk(criteria);
+    const sumEl = host.querySelector<HTMLElement>('[data-live=sum]');
+    if (sumEl) {
+      sumEl.innerHTML = `${tr('Soma dos pesos:', 'Sum of weights:')} <strong>${pct(sum, 2)}%</strong>${ok ? ' ✓' : sum < 100 ? tr(` (faltam ${pct(100 - sum, 2)}%)`, ` (${pct(100 - sum, 2)}% missing)`) : tr(` (sobram ${pct(sum - 100, 2)}%)`, ` (${pct(sum - 100, 2)}% too much)`)}`;
+      sumEl.parentElement!.className = `dec-sum ${ok ? 'ok' : 'bad'}`;
+      host.querySelector<HTMLButtonElement>('[data-rescale]')!.disabled = ok || sum <= 0;
+    }
+    const rankEl = host.querySelector<HTMLElement>('[data-live=rank]');
+    if (rankEl) rankEl.innerHTML = `<h4>${tr('4. Ranking', '4. Ranking')}</h4>${limitsOk && ok ? rankingHtml(R, criteria) : `<p class="muted">${limitsOk ? tr('O ranking aparece quando os pesos somarem 100%.', 'The ranking appears when the weights add up to 100%.') : tr('O ranking aparece quando os valores mau e bom estiverem corretos.', 'The ranking appears when the bad and good values are correct.')}</p>`}`;
+  }
+
+  function rankingHtml(R: TradResults, criteria: Criterion[]): string {
+    const { ranking, noData } = decide(R, criteria);
+    const missing = noData.length ? `<p class="status warn">${tr('Fora do ranking, por não terem valor em todos os indicadores:', 'Left out of the ranking, for not having a value in every indicator:')} ${esc(noData.map((s) => s.name).join(', '))}.</p>` : '';
+    if (!ranking.length) return missing;
+    const [first, ...others] = ranking;
+    const tied = others.filter((r) => r.tied);
+    const conf = `${pct(R.confidence * 100)}%`;
+    const points = `${pct(first.score)} ${tr('pontos', 'points')}`;
+    const verdict = !others.length
+      ? `<p class="muted">${tr('Precisa de pelo menos dois cenários com dados para os ordenar.', 'You need at least two scenarios with data to rank them.')}</p>`
+      : tied.length
+        ? `<p class="decision-winner best-tie">≈ <strong>${esc(first.name)}</strong> ${tr('tem a maior pontuação', 'has the highest score')} (${points}), ${tr(`mas, com ${conf} de confiança, não se distingue de`, `but, with ${conf} confidence, it cannot be distinguished from`)} <strong>${esc(tied.map((r) => r.name).join(', '))}</strong>.</p>
+          <p>${tr('Escolha entre eles por outro motivo, como o custo ou a simplicidade, ou simule mais réplicas para os separar.', 'Choose between them for another reason, such as cost or simplicity, or simulate more replications to separate them.')}</p>`
+        : `<p class="decision-winner">🏆 <strong>${esc(first.name)}</strong> ${tr('é o cenário recomendado', 'is the recommended scenario')} (${points}). ${tr(`A vantagem sobre os outros é estatisticamente significativa, com ${conf} de confiança.`, `Its advantage over the others is statistically significant, with ${conf} confidence.`)}</p>`;
+    return `${missing}${verdict}
+      <div class="table-scroll"><table class="results exp-rank"><thead><tr><th>#</th><th class="sticky">${tr('Cenário', 'Scenario')}</th>
+      <th class="num">${tr('Pontuação', 'Score')}</th><th class="num">${tr('1.º lugar em', '1st place in')}</th>${criteria.map((c) => `<th class="num">${esc(label(c.key))}</th>`).join('')}</tr></thead>
+      <tbody>${ranking
+        .map(
+          (r) => `<tr class="${r === first ? 'best' : r.tied ? 'tie' : ''}"><td>${r.rank}${r.tied ? ' ≈' : ''}</td><td class="sticky">${esc(r.name)}</td>
+          <td class="num"><strong>${pct(r.score)}</strong></td><td class="num">${pct(r.firstShare, 0)}%</td>${r.parts.map((p) => `<td class="num">${pct(p)}</td>`).join('')}</tr>`,
+        )
+        .join('')}</tbody></table></div>
+      <p class="muted small">${tr('As colunas dos indicadores mostram a parte da pontuação que vem de cada um (nota × peso).', 'The indicator columns show the part of the score that comes from each one (mark × weight).')}${tied.length ? ` ${tr('≈ não se distingue do primeiro.', '≈ not distinguishable from the first.')}` : ''}</p>`;
   }
 
   render();

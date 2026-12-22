@@ -3,6 +3,16 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.3.5 · 2026-12-22
+
+- Experiências: o AHP passa a servir só para calcular os pesos dos indicadores. O separador AHP desaparece; as comparações dois a dois ficam no separador **Decisão**, como alternativa a escrever os pesos.
+- AHP com a escala completa de 1 a 9 (antes 1, 5 e 9). Em cada par escolhe-se o indicador mais importante e depois quanto. Se as comparações se contradizem, a app indica qual rever primeiro.
+- Um único ranking de cenários, no separador Decisão.
+- A nota de cada indicador passa a ser dada entre um valor **mau** e um valor **bom** definidos pelo utilizador, e não entre o pior e o melhor cenário. Uma diferença pequena vale poucos pontos, e acrescentar um cenário não muda a pontuação dos outros. A app sugere valores iniciais, de zero ao dobro do cenário de referência.
+- O ranking avisa quando o primeiro não se distingue estatisticamente dos seguintes (t emparelhado com Bonferroni sobre a pontuação de cada réplica).
+- Cenários sem valor em algum dos indicadores ficam fora do ranking, com aviso.
+- Nas experiências já guardadas mantêm-se os indicadores, os pesos e as comparações; falta preencher os valores mau e bom (há um botão que os sugere).
+
 ## v0.3.4 · 2026-12-22
 
 - Definições: novo separador **Ajuda**, com uma breve descrição do funcionamento de cada bloco e do que faz cada função, valor e operador do construtor de expressões. As opções que já existiam ficam no separador Geral.
