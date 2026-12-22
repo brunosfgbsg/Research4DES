@@ -87,7 +87,7 @@ const FUNC_NAMES = new Map(
 // ---------- análise ----------
 
 function tokenize(src: string): string[] {
-  const re = /\s*(\d+(?:\.\d+)?(?:[eE][-+]?\d+)?|'[^']*'|"[^"]*"|[A-Za-zÀ-ÿ_][\wÀ-ÿ]*|==|!=|<=|>=|&&|\|\||[-+*/^%(),<>!])/y;
+  const re = /\s*(\d+(?:\.\d+)?(?:[eE][-+]?\d+)?|'[^']*'|"[^"]*"|[A-Za-zÀ-ÿ_][\wÀ-ÿ]*|==|!=|<>|<=|>=|&&|\|\||[-+*/^%(),<>!])/y;
   const out: string[] = [];
   // pilha de parênteses: true = parênteses de uma função (aí a vírgula separa argumentos)
   const parens: boolean[] = [];
@@ -97,7 +97,7 @@ function tokenize(src: string): string[] {
     re.lastIndex = pos;
     const m = re.exec(src);
     if (!m) throw new ExprError(`Carácter inesperado em "${src.slice(pos).trim().slice(0, 10)}"`);
-    const t = m[1];
+    const t = m[1] === '<>' ? '!=' : m[1]; // <> é o mesmo que !=
     if (t === '(') parens.push(out.length > 0 && /^[A-Za-zÀ-ÿ_]/.test(out[out.length - 1]));
     if (t === ')') parens.pop();
     pos = re.lastIndex;

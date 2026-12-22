@@ -19,6 +19,8 @@ import {
   typeUsage,
 } from '../../app/modelOps';
 import { SYSTEM_VARS, type CompareOp, type PropertyDef, type PropValue, type ResolvedType, type Step, type ValueExpr } from '../../engine';
+import { fieldHelp, type FieldHelpKey } from '../../app/helpTexts';
+import { helpTitle } from '../helpPop';
 import { esc } from '../util';
 import { DIST_FIELDS, DIST_LABELS } from './inspector';
 
@@ -133,7 +135,7 @@ export function openTypeEditor(store: EditorStore, typeName: string, onMessage: 
     modal.innerHTML = `
       <header class="te-head">
         <div>
-          <label class="te-name">Tipo <input id="te-name" value="${esc(current)}"></label>
+          <label class="te-name">${helpTitle('Tipo', fieldHelp('typeName'))} <input id="te-name" value="${esc(current)}"></label>
           <span class="muted small">${def.extends ? `herda de <strong>${esc(def.extends)}</strong>` : 'tipo independente'} ·
             usado por ${usage.objects.length} objeto(s)${usage.children.length ? `, ${usage.children.length} tipo(s) derivado(s)` : ''}</span>
         </div>
@@ -144,7 +146,7 @@ export function openTypeEditor(store: EditorStore, typeName: string, onMessage: 
       </header>
       <div class="te-body">
         <aside class="te-side">
-          <h3>Processos</h3>
+          <h3>${helpTitle('Processos', fieldHelp('typeProcesses'))}</h3>
           <ul class="te-procs">
             ${procs
               .map((p) => {
@@ -157,7 +159,7 @@ export function openTypeEditor(store: EditorStore, typeName: string, onMessage: 
           </ul>
           <div class="te-add-proc"><input id="te-new-proc" placeholder="Novo processo"><button type="button" class="btn" id="te-add-proc">+</button></div>
 
-          <h3>Propriedades</h3>
+          <h3>${helpTitle('Propriedades', fieldHelp('typeProperties'))}</h3>
           <div class="te-props">
             ${Object.entries(t.properties)
               .map(([k, pd]) => {
@@ -178,7 +180,7 @@ export function openTypeEditor(store: EditorStore, typeName: string, onMessage: 
             <button type="button" class="btn" id="te-add-prop">+</button>
           </div>
 
-          <h3>Estados</h3>
+          <h3>${helpTitle('Estados', fieldHelp('typeStates'))}</h3>
           <div class="te-props">
             ${Object.entries(t.states)
               .map(([k, v]) => {
@@ -360,15 +362,15 @@ function stepCard(steps: Step[], i: number, ctx: Ctx): HTMLElement {
   body.className = 'step-body';
   card.append(body);
   const rec = st as unknown as Record<string, unknown>;
-  const field = (label: string, el: HTMLElement) => {
+  const field = (label: string, help: FieldHelpKey, el: HTMLElement) => {
     const l = document.createElement('div');
     l.className = 'step-field';
-    l.innerHTML = `<span>${esc(label)}</span>`;
+    l.innerHTML = helpTitle(label, fieldHelp(help));
     l.append(el);
     body.append(l);
   };
-  const expr = (key: string, label: string, optional = false) =>
-    field(label, exprEditor(rec[key] as ValueExpr | undefined, ctx, (v) => {
+  const expr = (key: string, label: string, help: FieldHelpKey, optional = false) =>
+    field(label, help, exprEditor(rec[key] as ValueExpr | undefined, ctx, (v) => {
       if (v === undefined && optional) delete rec[key];
       else rec[key] = v;
       ctx.save();
@@ -384,17 +386,17 @@ function stepCard(steps: Step[], i: number, ctx: Ctx): HTMLElement {
 
   switch (st.step) {
     case 'delay':
-      expr('time', 'Tempo');
+      expr('time', 'Tempo', 'stepTime');
       break;
     case 'seize':
     case 'release':
-      expr('units', 'Unidades (vazio = 1)', true);
+      expr('units', 'Unidades (vazio = 1)', 'stepUnits', true);
       break;
     case 'create':
       nested('steps', 'Passos da nova entidade');
       break;
     case 'repeat':
-      expr('count', 'Vezes (vazio = sempre)', true);
+      expr('count', 'Vezes (vazio = sempre)', 'stepCount', true);
       nested('steps', 'Passos a repetir');
       break;
     case 'assign': {
@@ -421,8 +423,8 @@ function stepCard(steps: Step[], i: number, ctx: Ctx): HTMLElement {
       const row = document.createElement('div');
       row.className = 'inline2';
       row.append(target, name);
-      field('Destino', row);
-      expr('value', 'Valor');
+      field('Destino', 'stepTarget', row);
+      expr('value', 'Valor', 'stepValue');
       break;
     }
     case 'decide': {
@@ -440,7 +442,7 @@ function stepCard(steps: Step[], i: number, ctx: Ctx): HTMLElement {
         }
         ctx.save();
       });
-      field('Tipo', mode);
+      field('Tipo', 'stepDecideType', mode);
       if (st.condition) {
         const c = st.condition;
         const op = document.createElement('select');
@@ -451,11 +453,11 @@ function stepCard(steps: Step[], i: number, ctx: Ctx): HTMLElement {
           c.op = op.value as CompareOp;
           ctx.save();
         });
-        field('Se', exprEditor(c.left, ctx, (v) => ((c.left = v ?? 0), ctx.save())));
-        field('for', op);
-        field('a', exprEditor(c.right, ctx, (v) => ((c.right = v ?? 0), ctx.save())));
+        field('Se', 'stepLeft', exprEditor(c.left, ctx, (v) => ((c.left = v ?? 0), ctx.save())));
+        field('for', 'stepOperator', op);
+        field('a', 'stepRight', exprEditor(c.right, ctx, (v) => ((c.right = v ?? 0), ctx.save())));
       } else {
-        expr('probability', 'Probabilidade de "sim" (0 a 1)');
+        expr('probability', 'Probabilidade de "sim" (0 a 1)', 'stepProbability');
       }
       nested('then', 'Se sim');
       nested('else', 'Se não');
@@ -504,7 +506,7 @@ function stepCard(steps: Step[], i: number, ctx: Ctx): HTMLElement {
         st.process = sel.value;
         ctx.save();
       });
-      field('Processo', sel);
+      field('Processo', 'stepProcess', sel);
       break;
     }
     case 'tally': {
@@ -514,8 +516,8 @@ function stepCard(steps: Step[], i: number, ctx: Ctx): HTMLElement {
         st.name = name.value.trim();
         ctx.save();
       });
-      field('Nome nos resultados', name);
-      expr('value', 'Valor');
+      field('Nome nos resultados', 'stepStatName', name);
+      expr('value', 'Valor', 'stepValue');
       break;
     }
     default:

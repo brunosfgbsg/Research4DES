@@ -3,6 +3,7 @@
  */
 import type { EditorStore } from '../../app/editorStore';
 import { tr } from '../../app/i18n';
+import { blockHelp, fieldHelp, propHelp, type FieldHelpKey } from '../../app/helpTexts';
 import { nameBase } from '../../app/names';
 import {
   copyTypeForObject,
@@ -22,6 +23,7 @@ import {
   uniqueDataName,
 } from '../../app/modelOps';
 import { assignmentKind, RESERVED_ATTRIBUTES, type AssignmentKind, BASE_LIBRARY, DEFAULT_PICTURE, ENTITY_PICTURES, PICTURE_ATTRIBUTE, knownNames, instanceProps, isSubBoundary, validateModel, type Assignment, type Branch, type Model, type PropValue, type PropertyDef, type ValueExpr } from '../../engine';
+import { helpTitle } from '../helpPop';
 import { esc } from '../util';
 import { exprInput } from './exprInput';
 import { openTypeEditor } from './typeEditor';
@@ -117,7 +119,7 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
     el.innerHTML = `
       <h3>${ids.length} blocos selecionados</h3>
       <p class="muted small">${ids.map(esc).join(', ')}</p>
-      <h4>Alinhar</h4>
+      <h4>${helpTitle('Alinhar', fieldHelp('align'))}</h4>
       <div class="align-grid">
         ${b('left', '⇤', 'À esquerda')}${b('hcenter', '↔', 'Na mesma coluna')}${b('right', '⇥', 'À direita')}
         ${b('top', '⤒', 'Em cima')}${b('vcenter', '↕', 'Na mesma linha')}${b('bottom', '⤓', 'Em baixo')}
@@ -142,12 +144,12 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
     el.innerHTML = `
       <h3>Ligação</h3>
       <p><strong>${esc(l.from)}</strong> → <strong>${esc(l.to)}</strong></p>
-      <label class="field"><span>Peso</span><input id="l-weight" type="number" min="0" step="any" value="${l.weight ?? 1}"></label>
+      <label class="field">${helpTitle('Peso', fieldHelp('linkWeight'))}<input id="l-weight" type="number" min="0" step="any" value="${l.weight ?? 1}"></label>
       <p class="muted small">Quando um objeto tem várias saídas, cada entidade escolhe uma ao acaso, com probabilidade proporcional ao peso.</p>
       <div class="travel"></div>
       <button type="button" class="btn danger" id="l-del">Apagar ligação</button>`;
     el.querySelector('.travel')!.append(
-      propertyLikeEditor('Tempo de deslocação', 'Tempo que a entidade leva a percorrer a ligação. Na vista 3D vê-se a entidade a deslocar-se.', l.travelTime ?? 0, (v) =>
+      propertyLikeEditor('Tempo de deslocação', fieldHelp('linkTravel'), l.travelTime ?? 0, (v) =>
         commit((m) => {
           if (v === undefined || v === 0 || v === null) delete m.links[index].travelTime;
           else m.links[index].travelTime = v;
@@ -186,10 +188,13 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
     } catch {
       /* ignora */
     }
+    // tipos do utilizador: a descrição própria, se a tiverem; senão a do bloco de que derivam
+    const own = m.objectTypes?.find((t) => t.name === obj.type)?.description;
+    const description = own ?? blockHelp(typeInfo.lineage[0], typeInfo.description);
     el.innerHTML = `
       <h3>${typeInfo.icon ? `<span>${esc(typeInfo.icon)}</span> ` : ''}<span>${esc(typeInfo.label ?? 'Objeto')}</span></h3>
-      ${typeInfo.description ? `<p class="muted small">${esc(typeInfo.description)}</p>` : ''}
-      <label class="field"><span>Nome</span><input id="o-id" value="${esc(obj.id)}"></label>
+      ${description ? `<p class="muted small">${esc(description)}</p>` : ''}
+      <label class="field">${helpTitle('Nome', fieldHelp('objName'))}<input id="o-id" value="${esc(obj.id)}"></label>
       ${obj.sub ? `<button type="button" class="btn primary" id="o-open">⤢ ${tr('Abrir o subprocesso', 'Open the subprocess')}</button>` : ''}
       ${probs.map((p) => `<p class="status error small">${esc(p)}</p>`).join('')}
       ${isBlock && unlinked.length ? `<p class="status warn small">Saída por ligar: ${unlinked.map((p) => esc(p === 'out' ? 'saída' : p)).join(', ')}. Puxe do círculo para outro bloco.</p>` : ''}
@@ -208,11 +213,11 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
       </details>
       <details class="visual-box" ${obj.visual ? 'open' : ''}>
         <summary>Aspeto 3D</summary>
-        <label class="field"><span>Modelo glTF (endereço .glb ou .gltf)</span>
+        <label class="field">${helpTitle('Modelo glTF (endereço .glb ou .gltf)', fieldHelp('visualModel'))}
           <input id="v-model" value="${esc(obj.visual?.model ?? '')}" placeholder="vazio = forma de base"></label>
         <div class="param-grid two">
-          <label><span>Escala</span><input id="v-scale" value="${obj.visual?.scale ?? 1}" inputmode="decimal"></label>
-          <label><span>Rotação (°)</span><input id="v-rot" value="${obj.visual?.rotation ?? 0}" inputmode="decimal"></label>
+          <label>${helpTitle('Escala', fieldHelp('visualScale'))}<input id="v-scale" value="${obj.visual?.scale ?? 1}" inputmode="decimal"></label>
+          <label>${helpTitle('Rotação (°)', fieldHelp('visualRotation'))}<input id="v-rot" value="${obj.visual?.rotation ?? 0}" inputmode="decimal"></label>
         </div>
         <p class="muted small">Também pode ajustar na vista 3D com as pegas. Modelos livres:
           <a href="https://kenney.nl/assets?q=3d" target="_blank" rel="noopener">Kenney</a>,
@@ -274,7 +279,7 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
 
     const box = el.querySelector<HTMLDivElement>('.props')!;
     if (props.length === 0) box.innerHTML = '<p class="muted small">Este tipo não tem propriedades.</p>';
-    for (const [name, def] of props) box.append(propertyEditor(id, name, def, obj.properties?.[name], values));
+    for (const [name, def] of props) box.append(propertyEditor(id, name, def, obj.properties?.[name], values, typeInfo.lineage));
   }
 
   function suggestTypeName(base: string): string {
@@ -282,7 +287,7 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
     for (let i = 1; ; i++) if (!taken.has(`Meu${base}${i}`)) return `Meu${base}${i}`;
   }
 
-  function propertyEditor(id: string, name: string, def: PropertyDef, raw: PropValue | undefined, values: Record<string, PropValue>): HTMLElement {
+  function propertyEditor(id: string, name: string, def: PropertyDef, raw: PropValue | undefined, values: Record<string, PropValue>, lineage: string[]): HTMLElement {
     const m = store.model;
     const row = document.createElement('div');
     row.className = 'prop';
@@ -290,7 +295,7 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
     const label = def.label ?? PROP_LABELS[name] ?? name;
     row.innerHTML = `
       <div class="prop-head">
-        <span title="${esc(def.description ?? '')}">${esc(label)}</span>
+        ${helpTitle(label, propHelp(lineage, name, def))}
         ${overridden ? '<button type="button" class="link-btn" data-reset title="Voltar ao valor por omissão">repor</button>' : ''}
       </div>`;
     row.querySelector('[data-reset]')?.addEventListener('click', () => commit((mm) => setProperty(mm, id, name, undefined)));
@@ -482,7 +487,7 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
         for (const f of DIST_FIELDS[sel.value]) {
           const lab = document.createElement('label');
           lab.className = 'subfield';
-          lab.innerHTML = `<span>${FIELD_LABELS[f]}</span>`;
+          lab.innerHTML = helpTitle(FIELD_LABELS[f], fieldHelp(f as FieldHelpKey));
           const isList = f === 'values' || f === 'probs';
           if (isList) {
             const inp = document.createElement('input');
@@ -510,7 +515,7 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
   function propertyLikeEditor(title: string, description: string, value: ValueExpr, onSet: (v: ValueExpr | undefined) => void): HTMLElement {
     const row = document.createElement('div');
     row.className = 'prop';
-    row.innerHTML = `<div class="prop-head"><span title="${esc(description)}">${esc(title)}</span></div>`;
+    row.innerHTML = `<div class="prop-head">${helpTitle(title, description)}</div>`;
     const isDist = !!value && typeof value === 'object' && 'dist' in value;
     const sel = document.createElement('select');
     sel.innerHTML = `<option value="fixed">Valor fixo</option>` + Object.entries(DIST_LABELS).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
@@ -526,7 +531,7 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
       for (const f of DIST_FIELDS[sel.value].filter((x) => x !== 'values' && x !== 'probs')) {
         const lab = document.createElement('label');
         lab.className = 'subfield';
-        lab.innerHTML = `<span>${FIELD_LABELS[f]}</span>`;
+        lab.innerHTML = helpTitle(FIELD_LABELS[f], fieldHelp(f as FieldHelpKey));
         lab.append(scalarInput(obj[f], (v) => onSet({ ...(obj as object), [f]: v } as ValueExpr)));
         row.append(lab);
       }

@@ -2,6 +2,7 @@ import { applyTheme, saveSettings, SETTINGS_CHANGED, type Settings, type Theme }
 import { applyUpdate, checkForUpdates } from '../app/updates';
 import { APP_VERSION, BUILD_TIME } from '../app/version';
 import { locale, tr } from '../app/i18n';
+import { createHelpTab } from './helpTab';
 
 
 export interface SettingsPanel {
@@ -29,6 +30,12 @@ export function createSettingsPanel(settings: Settings): SettingsPanel {
         <button type="button" class="icon-btn" data-close aria-label="${tr('Fechar', 'Close')}">✕</button>
       </header>
 
+      <div class="settings-tabs" role="tablist">
+        <button type="button" role="tab" data-stab="general" aria-selected="true">${tr('Geral', 'General')}</button>
+        <button type="button" role="tab" data-stab="help" aria-selected="false">${tr('Ajuda', 'Help')}</button>
+      </div>
+
+      <div role="tabpanel" data-spanel="general">
       <section>
         <h3>${tr('Aspeto', 'Appearance')}</h3>
         <label class="row">
@@ -86,8 +93,20 @@ export function createSettingsPanel(settings: Settings): SettingsPanel {
         <p class="muted">${tr('Research4DES: simulador de eventos discretos para investigação.', 'Research4DES: discrete-event simulator for research.')}</p>
         <p class="credits">Design and Developed by Bruno S. Gonçalves</p>
       </section>
+      </div>
+      <div role="tabpanel" data-spanel="help" hidden></div>
     </aside>
   `;
+
+  el.querySelector('[data-spanel=help]')!.append(createHelpTab());
+  const aside = el.querySelector<HTMLElement>('.settings')!;
+  el.querySelectorAll<HTMLButtonElement>('[data-stab]').forEach((b) =>
+    b.addEventListener('click', () => {
+      el.querySelectorAll('[data-stab]').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+      el.querySelectorAll<HTMLElement>('[data-spanel]').forEach((p) => (p.hidden = p.dataset.spanel !== b.dataset.stab));
+      aside.scrollTop = 0;
+    }),
+  );
 
   const themeSel = el.querySelector<HTMLSelectElement>('#set-theme')!;
   const autoChk = el.querySelector<HTMLInputElement>('#set-auto-update')!;

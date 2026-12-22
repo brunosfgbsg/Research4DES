@@ -1,6 +1,8 @@
 /** Separador Modelo: nome, descrição, unidade de tempo e aspeto 3D das entidades. */
 import type { EditorStore } from '../../app/editorStore';
 import { tr } from '../../app/i18n';
+import { fieldHelp } from '../../app/helpTexts';
+import { helpTitle } from '../helpPop';
 import { esc } from '../util';
 
 export function createModelInfo(store: EditorStore, onMessage: (msg: string, isError?: boolean) => void): HTMLElement {
@@ -18,10 +20,10 @@ export function createModelInfo(store: EditorStore, onMessage: (msg: string, isE
     lastKey = key;
     el.innerHTML = `
       <h3>${tr('Modelo', 'Model')}</h3>
-      <label class="field"><span>${tr('Nome', 'Name')}</span><input id="m-name" value="${esc(m.name)}"></label>
-      <label class="field"><span>${tr('Descrição', 'Description')}</span><textarea id="m-desc" rows="3">${esc(m.description ?? '')}</textarea></label>
-      <label class="field"><span>${tr('Unidade de tempo', 'Time unit')}</span><input id="m-unit" value="${esc(m.timeUnit ?? '')}" placeholder="${tr('ex.: min', 'e.g. min')}"></label>
-      <label class="field"><span>${tr('Modelo 3D das entidades (endereço .glb)', '3D model of the entities (.glb address)')}</span><input id="m-ent" value="${esc(m.entityVisual?.model ?? '')}" placeholder="${tr('vazio = esfera', 'empty = sphere')}"></label>
+      <label class="field">${helpTitle(tr('Nome', 'Name'), fieldHelp('modelName'))}<input id="m-name" value="${esc(m.name)}"></label>
+      <label class="field">${helpTitle(tr('Descrição', 'Description'), fieldHelp('modelDescription'))}<textarea id="m-desc" rows="3">${esc(m.description ?? '')}</textarea></label>
+      <label class="field">${helpTitle(tr('Unidade de tempo', 'Time unit'), fieldHelp('modelUnit'))}<input id="m-unit" value="${esc(m.timeUnit ?? '')}" placeholder="${tr('ex.: min', 'e.g. min')}"></label>
+      <label class="field">${helpTitle(tr('Modelo 3D das entidades (endereço .glb)', '3D model of the entities (.glb address)'), fieldHelp('modelEntity'))}<input id="m-ent" value="${esc(m.entityVisual?.model ?? '')}" placeholder="${tr('vazio = esfera', 'empty = sphere')}"></label>
       <p class="muted small">${tr(`${m.objects.length} objetos, ${m.links.length} ligações.`, `${m.objects.length} objects, ${m.links.length} connections.`)}</p>`;
     el.querySelector<HTMLInputElement>('#m-ent')!.addEventListener('change', (e) =>
       commit((mm) => {

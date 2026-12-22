@@ -3,6 +3,15 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.3.4 · 2026-12-22
+
+- Definições: novo separador **Ajuda**, com uma breve descrição do funcionamento de cada bloco e do que faz cada função, valor e operador do construtor de expressões. As opções que já existiam ficam no separador Geral.
+- Clicar no título de uma propriedade abre uma pequena pop-up que explica o que ela representa. Funciona nas Propriedades de blocos e ligações, no painel Modelo e no editor de tipos. Os títulos com ajuda têm um sublinhado a pontilhado. Fecha-se com outro clique no título, clicando fora, no ✕ ou com Esc.
+- Clicar no título já não põe o cursor no campo nem muda a caixa "só valores inteiros": para isso, toque no próprio campo ou na caixa.
+- Painel Modelo: os campos dos parâmetros, recursos, variáveis e atributos passam a ter todos título.
+- A janela Ajuda da barra usa os mesmos textos e descreve todas as propriedades de cada bloco.
+- Corrigido: o operador `<>` (diferente de) do construtor de expressões dava erro; agora funciona, tal como `!=`.
+
 ## v0.3.3 · 2026-12-22
 
 - Painel Modelo: o valor inicial das variáveis e dos atributos pode ser uma função, escrita no campo ou com o construtor ƒx (ex.: `UNIF(1, 5)`, `NumeroCaixas * 2`). A da variável é calculada uma vez, no início de cada réplica; a do atributo é calculada para cada entidade, quando é criada.

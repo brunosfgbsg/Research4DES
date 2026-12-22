@@ -21,6 +21,8 @@ import {
 } from '../../app/modelOps';
 import { BASE_LIBRARY, checkExpression, checkInitialValue } from '../../engine';
 import type { ParameterDef } from '../../engine';
+import { fieldHelp } from '../../app/helpTexts';
+import { helpTitle } from '../helpPop';
 import { esc } from '../util';
 import { exprInput } from './exprInput';
 import { nameBase } from '../../app/names';
@@ -55,6 +57,12 @@ const DATA: { kind: DataKind; title: string; help: string; empty: string; add: s
   },
 ];
 
+const FIELD_KEYS = {
+  resources: { name: 'resourceName', value: 'resourceCapacity' },
+  variables: { name: 'variableName', value: 'variableValue' },
+  attributes: { name: 'attributeName', value: 'attributeValue' },
+} as const;
+
 export function createParametersPanel(store: EditorStore, onMessage: (msg: string, isError?: boolean) => void): HTMLElement {
   const el = document.createElement('div');
   el.className = 'params-panel';
@@ -67,7 +75,7 @@ export function createParametersPanel(store: EditorStore, onMessage: (msg: strin
     lastKey = key;
     const entries = Object.entries(params);
     el.innerHTML = `
-      <h3>Parâmetros</h3>
+      <h3>${helpTitle('Parâmetros', fieldHelp('parameters'))}</h3>
       <p class="muted small">Escreva o nome de um parâmetro numa propriedade de um objeto para a ligar a ele.
         O mínimo e o máximo servem para a geração automática de cenários.</p>
       <div class="param-list">
@@ -117,18 +125,25 @@ export function createParametersPanel(store: EditorStore, onMessage: (msg: strin
   function dataSection(d: (typeof DATA)[number]): string {
     const rec = (store.model[d.kind] ?? {}) as Record<string, unknown>;
     const entries = Object.entries(rec);
-    return `<h3>${d.title}</h3>
+    return `<h3>${helpTitle(d.title, fieldHelp(d.kind))}</h3>
       <p class="muted small">${d.help}</p>
       <div class="data-list" data-kind="${d.kind}">
         ${entries.length === 0 ? `<p class="muted small">${d.empty}</p>` : ''}
+        ${entries.length && d.kind === 'resources' ? `<div class="data-head">${helpTitle('Nome', fieldHelp(FIELD_KEYS[d.kind].name))}${helpTitle(d.valueLabel, fieldHelp(FIELD_KEYS[d.kind].value))}</div>` : ''}
         ${entries
           .map(([name, v]) => {
             const val = d.kind === 'resources' ? formatExpression((v as { capacity: unknown }).capacity) : String(v);
             const used = dataUsage(store.model, name);
+            const keys = FIELD_KEYS[d.kind];
+            const nameInput = `<input data-f="name" value="${esc(name)}" aria-label="Nome">`;
+            const del = '<button type="button" class="icon-btn small" data-del title="Apagar">✕</button>';
+            const fields =
+              d.kind === 'resources'
+                ? `${nameInput}<input data-f="value" value="${esc(val)}" aria-label="${d.valueLabel}" title="${d.valueLabel}" inputmode="decimal">${del}`
+                : `<div class="field-title">${helpTitle('Nome', fieldHelp(keys.name))}</div>${nameInput}${del}
+                   <div class="field-title">${helpTitle(d.valueLabel, fieldHelp(keys.value))}</div><span data-fx></span>`;
             return `<div class="data-row${d.kind === 'resources' ? '' : ' with-fx'}" data-name="${esc(name)}">
-              <input data-f="name" value="${esc(name)}" aria-label="Nome">
-              ${d.kind === 'resources' ? `<input data-f="value" value="${esc(val)}" aria-label="${d.valueLabel}" title="${d.valueLabel}" inputmode="decimal">` : '<span data-fx></span>'}
-              <button type="button" class="icon-btn small" data-del title="Apagar">✕</button>
+              ${fields}
               <span class="muted small data-used">${used.length ? `Usado em: ${used.map(esc).join(', ')}` : 'Não está a ser usado.'}</span>
             </div>`;
           })
@@ -199,17 +214,19 @@ export function createParametersPanel(store: EditorStore, onMessage: (msg: strin
   function card(name: string, p: ParameterDef, usedBy: string[]): string {
     const v = (x: number | undefined) => (x === undefined ? '' : String(x));
     return `<div class="param-card" data-name="${esc(name)}">
+      <div class="field-title">${helpTitle('Nome', fieldHelp('paramName'))}</div>
       <div class="param-row">
         <input data-f="name" value="${esc(name)}" aria-label="Nome" class="param-name">
         <button type="button" class="icon-btn small" data-del title="Apagar parâmetro">✕</button>
       </div>
       <div class="param-grid">
-        <label><span>Valor</span><input data-f="default" value="${v(p.default)}" inputmode="decimal"></label>
-        <label><span>Mínimo</span><input data-f="min" value="${v(p.min)}" inputmode="decimal"></label>
-        <label><span>Máximo</span><input data-f="max" value="${v(p.max)}" inputmode="decimal"></label>
+        <label>${helpTitle('Valor', fieldHelp('paramValue'))}<input data-f="default" value="${v(p.default)}" inputmode="decimal"></label>
+        <label>${helpTitle('Mínimo', fieldHelp('paramMin'))}<input data-f="min" value="${v(p.min)}" inputmode="decimal"></label>
+        <label>${helpTitle('Máximo', fieldHelp('paramMax'))}<input data-f="max" value="${v(p.max)}" inputmode="decimal"></label>
       </div>
-      <label class="check small"><input type="checkbox" data-f="integer" ${p.integer ? 'checked' : ''}> só valores inteiros</label>
-      <input data-f="description" value="${esc(p.description ?? '')}" placeholder="Descrição" class="param-desc">
+      <label class="check small"><input type="checkbox" data-f="integer" ${p.integer ? 'checked' : ''}> ${helpTitle('só valores inteiros', fieldHelp('paramInteger'))}</label>
+      <div class="field-title">${helpTitle('Descrição', fieldHelp('paramDescription'))}</div>
+      <input data-f="description" value="${esc(p.description ?? '')}" aria-label="Descrição" class="param-desc">
       <p class="muted small">${usedBy.length ? `Usado em: ${usedBy.map(esc).join(', ')}` : 'Não está a ser usado.'}</p>
     </div>`;
   }

@@ -341,7 +341,8 @@ input.is-param { color: var(--accent); font-weight: 600; }
 .data-row { display: grid; grid-template-columns: 1fr 90px auto; gap: 6px; align-items: center; }
 /* valor inicial por função: ocupa uma linha inteira, por baixo do nome */
 .data-row.with-fx { grid-template-columns: minmax(0, 1fr) auto; }
-.data-row.with-fx .expr-input { grid-column: 1 / -1; grid-row: 2; }
+.data-row.with-fx :is(.expr-input, .field-title) { grid-column: 1 / -1; }
+.data-row.with-fx .field-title { margin-bottom: -4px; }
 .data-row input { min-width: 0; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-size: 13.5px; }
 .data-used { grid-column: 1 / -1; margin-top: -4px; }
 .params-panel h3 { margin-top: 18px; }
@@ -879,3 +880,28 @@ html, body { overscroll-behavior: none; }
   .guide-steps li + li::before { display: none; }
   .guide-in { grid-template-columns: minmax(0, 1fr) auto; }
 }
+
+/* ---------- ajuda: separador das Definições e pop-up dos títulos das propriedades ---------- */
+.settings-tabs { display: flex; gap: 4px; margin-bottom: 4px; }
+.settings-tabs button { flex: 1; min-height: 40px; border: 0; border-bottom: 2px solid var(--border); background: none; font: inherit; color: var(--muted); cursor: pointer; }
+.settings-tabs button[aria-selected=true] { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
+.settings [data-spanel=general] > section:first-child { border-top: 0; }
+.ht-switch { display: flex; margin: 12px 0; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.ht-switch button { flex: 1; min-height: 36px; border: 0; background: none; font: inherit; font-size: 14px; color: var(--muted); cursor: pointer; }
+.ht-switch button[aria-pressed=true] { background: var(--accent); color: var(--accent-text); }
+.help-tab dl { margin: 0 0 16px; }
+.help-tab dt { font-weight: 600; font-size: 14.5px; margin-top: 12px; }
+.help-tab dd { margin: 2px 0 0; font-size: 14px; line-height: 1.4; color: var(--muted); }
+.help-tab h3 { margin-top: 20px; }
+.help-tab code { font-size: 13.5px; overflow-wrap: anywhere; }
+.ht-icon { display: inline-block; width: 1.7em; }
+
+.help-title { cursor: help; text-decoration: underline dotted var(--muted); text-decoration-thickness: 1px; text-underline-offset: 3px; -webkit-user-select: none; user-select: none; justify-self: start; align-self: flex-start; }
+.help-title:hover { color: var(--accent); }
+.subfield .help-title, .step-field .help-title, .check .help-title { align-self: center; }
+.help-pop { position: fixed; z-index: 100; width: max-content; max-width: min(290px, calc(100vw - 16px)); padding: 10px 40px 10px 12px; background: var(--surface); color: var(--text); border: 1px solid var(--accent); border-radius: 8px; box-shadow: var(--shadow); font-size: 13.5px; line-height: 1.4; }
+.help-pop p { margin: 3px 0 0; }
+.help-pop .icon-btn { position: absolute; top: 6px; right: 6px; }
+.field-title { font-size: 12px; color: var(--muted); }
+.param-card .field-title { margin-bottom: -4px; }
+.data-head { display: grid; grid-template-columns: 1fr 90px 26px; gap: 6px; font-size: 12px; color: var(--muted); }

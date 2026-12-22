@@ -4,6 +4,7 @@ import { checkForUpdates } from './app/updates';
 import { mountShell } from './ui/shell';
 import { startDomTranslation } from './ui/i18nDom';
 import { startKeyboardSafe } from './ui/keyboardSafe';
+import { startHelpPop } from './ui/helpPop';
 
 const settings = loadSettings();
 applyTheme(settings.theme);
@@ -11,6 +12,7 @@ applyTheme(settings.theme);
 const shell = mountShell(document.getElementById('app')!, settings);
 startDomTranslation();
 startKeyboardSafe();
+startHelpPop();
 
 // Verificação automática ao abrir (só na versão publicada, não em desenvolvimento).
 if (settings.checkUpdatesOnStart && import.meta.env.PROD) {

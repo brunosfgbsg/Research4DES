@@ -3,7 +3,8 @@
  */
 import { locale, tr } from '../../app/i18n';
 import type { EditorStore } from '../../app/editorStore';
-import { ENTITY_PICTURES, FLOW_BLOCKS, FUNCTION_HELP, type Model } from '../../engine';
+import { ENTITY_PICTURES, FLOW_BLOCKS, type Model } from '../../engine';
+import { blockHelp, functionGroups, propHelp } from '../../app/helpTexts';
 import { LIBRARY_FILE, libraryFromFile, libraryToFile, mergeLibraries } from '../../app/modelLibrary';
 import { esc } from '../util';
 
@@ -33,12 +34,12 @@ export function openHelp(): void {
   const { body } = openModal('Ajuda', 'wide');
   const blocks = FLOW_BLOCKS.map((b) => {
     const props = Object.entries(b.properties ?? {})
-      .map(([k, p]) => `<li><strong>${esc(p.label ?? k)}</strong>${p.description ? `: ${esc(p.description)}` : ''}</li>`)
+      .map(([k, p]) => `<li><strong>${esc(p.label ?? k)}</strong>: ${esc(propHelp([b.name], k, p))}</li>`)
       .join('');
-    return `<details><summary>${esc(b.icon ?? '')} ${esc(b.label ?? b.name)}</summary><p>${esc(b.description ?? '')}</p>${props ? `<ul>${props}</ul>` : ''}</details>`;
+    return `<details><summary>${esc(b.icon ?? '')} ${esc(b.label ?? b.name)}</summary><p>${esc(blockHelp(b.name, b.description))}</p>${props ? `<ul>${props}</ul>` : ''}</details>`;
   }).join('');
-  const funcs = Object.entries(FUNCTION_HELP)
-    .map(([f, d]) => `<tr><td><code>${esc(f)}</code></td><td>${esc(d)}</td></tr>`)
+  const funcs = functionGroups()
+    .map((g) => `<tr class="group"><th colspan="2">${esc(g.title)}</th></tr>${g.items.map((f) => `<tr><td><code>${esc(f.use)}</code></td><td>${esc(f.text)}</td></tr>`).join('')}`)
     .join('');
   body.innerHTML = `
     <div class="help">
