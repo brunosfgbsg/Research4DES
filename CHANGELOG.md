@@ -3,6 +3,13 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.3.8 · 2026-12-22
+
+- Construtor de expressões: em Filas e em Recursos, as **funções** ficam separadas dos nomes que existem no modelo (**Filas do modelo** e **Recursos do modelo**).
+- No fundo aparece sempre a explicação da função, operador ou nome em que se tocou, ou daquele onde está o cursor na expressão. Com o rato, basta passar por cima. Substitui a dica anterior, que não servia no iPhone e no iPad.
+- A expressão, a explicação e os botões ficam sempre à vista; só a lista desliza. No iPhone deitado, a lista passa para a direita.
+- Tocar num operador depois de uma função de filas ou de recursos escreve-o a seguir ao parêntese, por exemplo `NRL(Caixa) + `.
+
 ## v0.3.7 · 2026-12-22
 
 - Painel Modelo: a **capacidade dos recursos** passa a ter o construtor de expressões (ƒx), como as variáveis e os atributos. A função é calculada uma vez, no início de cada réplica, e a capacidade fica fixa até ao fim dessa réplica.

@@ -5,7 +5,6 @@
 import { formatExpression, getType, parseExpression } from '../../app/modelOps';
 import {
   checkExpression,
-  FUNCTION_HELP,
   knownNames,
   MATH_FUNCS,
   QUEUE_FUNCS,
@@ -14,6 +13,8 @@ import {
   type Model,
   type ValueExpr,
 } from '../../engine';
+import { describeElement, elementAt } from '../../app/exprHelp';
+import { tr } from '../../app/i18n';
 import { esc } from '../util';
 
 export interface ExprInputOptions {
@@ -30,6 +31,9 @@ const ARG_HINT: Record<string, string> = {
   UNIF: '(0, 1)', EXPO: '(1)', NORM: '(1, 0.1)', TRIA: '(0, 1, 2)', LOGN: '(1, 0.5)', ERLA: '(1, 2)', WEIB: '(2, 1)', GAMM: '(2, 0.5)',
   if: '(condição, sim, não)', min: '(a, b)', max: '(a, b)', abs: '(x)', round: '(x)', floor: '(x)', ceil: '(x)', sqrt: '(x)', exp: '(x)', ln: '(x)', log10: '(x)',
 };
+
+/** Texto que termina dentro dos parênteses de uma função de filas ou de recursos. */
+const NAME_ARG = new RegExp(`\\b(${[...QUEUE_FUNCS, ...RESOURCE_FUNCS].join('|')})\\s*\\([^()]*$`, 'i');
 
 export function exprInput(
   model: Model,
@@ -102,40 +106,51 @@ function openBuilder(
       return !!t && t.capacityProperty in t.properties;
     }).map((o) => o.id),
   ].filter((r) => known.resources.has(r));
-  type Item = { ins: string; label: string; help?: string };
+  type Item = { ins: string; label: string };
   const buttons = (items: Item[]) =>
-    `<div class="fx-items">${items
-      .map((i) => `<button type="button" data-ins="${esc(i.ins)}" title="${esc(i.help ?? '')}">${esc(i.label)}</button>`)
+    `<div class="fx-items" data-notr>${items
+      .map((i) => `<button type="button" data-ins="${esc(i.ins)}">${esc(i.label)}</button>`)
       .join('')}</div>`;
   const group = (title: string, items: Item[]) => (items.length ? `<details open><summary>${esc(title)}</summary>${buttons(items)}</details>` : '');
   // Valores: do modelo (tempo e parâmetros), variáveis globais e atributos da entidade
-  const named = (names: Iterable<string>, help: string): Item[] => [...names].map((n) => ({ ins: n, label: n, help }));
+  const named = (names: Iterable<string>): Item[] => [...names].map((n) => ({ ins: n, label: n }));
   const params = Object.keys(model.parameters ?? {});
   const attributes = [...known.values].filter((n) => !params.includes(n) && !known.variables.has(n));
   const subgroup = (title: string, items: Item[], empty = '') =>
     `<div class="fx-sub"><h4>${esc(title)}</h4>${items.length ? buttons(items) : `<p class="muted small">${esc(empty)}</p>`}</div>`;
   const values = `<details open><summary>Valores</summary>
-    ${subgroup('Modelo', [{ ins: 'TNOW', label: 'TNOW', help: 'Tempo atual da simulação' }, ...named(params, 'Parâmetro')])}
-    ${subgroup('Variáveis', named(known.variables, 'Variável global'), 'Ainda não há variáveis.')}
-    ${withAttributes ? subgroup('Atributos', named(attributes, 'Atributo da entidade')) : ''}
+    ${subgroup('Modelo', named(['TNOW', ...params]))}
+    ${subgroup('Variáveis', named(known.variables), 'Ainda não há variáveis.')}
+    ${withAttributes ? subgroup('Atributos', named(attributes)) : ''}
   </details>`;
-  const fn = (f: string, arg: string) => ({ ins: `${f}${arg}`, label: f, help: FUNCTION_HELP[f] });
+  const fn = (f: string, arg: string) => ({ ins: `${f}${arg}`, label: f });
+  // Filas e Recursos: as funções à parte dos nomes que existem no modelo, que são o que se lhes dá.
+  // A função entra com o primeiro nome já selecionado; tocar noutro nome substitui-o.
+  const namedGroup = (title: string, funcs: string[], namesTitle: string, names: string[]) =>
+    names.length
+      ? `<details open><summary>${esc(title)}</summary>
+          ${subgroup('Funções', funcs.map((f) => fn(f, `(${names[0]})`)))}
+          ${subgroup(namesTitle, named(names))}
+        </details>`
+      : '';
   pop.innerHTML = `
     <div class="fx-head"><strong>Construtor de expressões</strong><button type="button" class="icon-btn small" data-close>✕</button></div>
     <textarea rows="2" spellcheck="false">${esc(inp.value)}</textarea>
     <p class="fx-err small"></p>
+    <div class="fx-body">
     <div class="fx-keys">${['7', '8', '9', '4', '5', '6', '1', '2', '3', '0', '.', '(', ')', ','].map((k) => `<button type="button" data-key="${k}">${k}</button>`).join('')}<button type="button" data-bs title="Apagar o último carácter">⌫</button></div>
     <div class="fx-groups">
       ${group('Aleatórias', RANDOM_FUNCS.map((f) => fn(f, ARG_HINT[f] ?? '()')))}
-      ${group('Filas', QUEUE_FUNCS.flatMap((f) => queues.slice(0, 1).map((q) => fn(f, `(${q})`))).concat(queues.map((q) => ({ ins: q, label: q, help: 'Fila' }))))}
-      ${group('Recursos', RESOURCE_FUNCS.flatMap((f) => resources.slice(0, 1).map((r) => fn(f, `(${r})`))).concat(resources.map((r) => ({ ins: r, label: r, help: 'Recurso' }))))}
+      ${namedGroup('Filas', QUEUE_FUNCS, 'Filas do modelo', queues)}
+      ${namedGroup('Recursos', RESOURCE_FUNCS, 'Recursos do modelo', resources)}
       ${values}
       ${group('Matemática e lógica', [
         ...MATH_FUNCS.map((f) => fn(f, ARG_HINT[f] ?? '()')),
         ...['+', '-', '*', '/', '^', '==', '<>', '<', '<=', '>', '>=', 'and', 'or', 'not'].map((o) => ({ ins: ` ${o} `, label: o })),
       ])}
     </div>
-    <p class="muted small">Passe o rato por cima de uma função para ver o que faz. Exemplo: if(NEF(Fila_Caixa) > 5, 1, 0)</p>
+    </div>
+    <div class="fx-help small" data-notr aria-live="polite"></div>
     <div class="fx-foot"><button type="button" class="btn" data-close>Cancelar</button><button type="button" class="btn primary" data-ok>Aplicar</button></div>`;
   const ta = pop.querySelector('textarea')!;
   const err = pop.querySelector<HTMLElement>('.fx-err')!;
@@ -146,19 +161,42 @@ function openBuilder(
     return !e;
   };
   ta.addEventListener('input', check);
-  pop.querySelectorAll<HTMLButtonElement>('[data-ins]').forEach((b) =>
+
+  // Explicação no fundo: do último elemento tocado ou daquele onde está o cursor
+  const helpBox = pop.querySelector<HTMLElement>('.fx-help')!;
+  let current: string | null = null;
+  const showHelp = (element: string | null) => {
+    const h = element ? describeElement(model, element) : null;
+    helpBox.innerHTML = h
+      ? `<strong>${esc(h.use)}</strong><span>${esc(h.text)}</span>`
+      : `<span class="muted">${esc(tr('Toque numa função ou num nome para ver o que é. Exemplo: if(NEF(Fila_Caixa) > 5, 1, 0)', 'Tap a function or a name to see what it is. Example: if(NEF(Fila_Caixa) > 5, 1, 0)'))}</span>`;
+  };
+  const explain = (element: string | null) => {
+    if (element && describeElement(model, element)) current = element;
+    showHelp(current);
+  };
+  const explainCaret = () => explain(elementAt(ta.value, ta.selectionStart ?? 0, ta.selectionEnd ?? undefined));
+  for (const ev of ['keyup', 'pointerup', 'input']) ta.addEventListener(ev, explainCaret);
+  pop.querySelectorAll<HTMLButtonElement>('[data-ins]').forEach((b) => {
+    // com o rato, passar por cima mostra a explicação sem tocar
+    b.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && showHelp(b.dataset.ins!.split('(')[0]));
+    b.addEventListener('pointerleave', () => showHelp(current));
     b.addEventListener('click', () => {
-      const s = ta.selectionStart ?? ta.value.length;
-      const e = ta.selectionEnd ?? s;
+      let s = ta.selectionStart ?? ta.value.length;
+      let e = ta.selectionEnd ?? s;
       const ins = b.dataset.ins!;
+      // um operador não cabe dentro de NEF(…) ou NRL(…), que só levam um nome: entra a seguir ao parêntese
+      const rest = /^[^()]*\)/.exec(ta.value.slice(e))?.[0];
+      if (ins.startsWith(' ') && rest && NAME_ARG.test(ta.value.slice(0, s))) s = e = e + rest.length;
       ta.value = ta.value.slice(0, s) + ins + ta.value.slice(e);
       const open = ins.indexOf('(');
       const pos = open >= 0 ? s + open + 1 : s + ins.length;
       ta.focus();
       ta.setSelectionRange(pos, open >= 0 ? s + ins.length - 1 : pos);
+      explain(ins.split('(')[0]);
       check();
-    }),
-  );
+    });
+  });
   // teclas 0–9: escrevem sem abrir o teclado do iPad/iPhone
   let caret = ta.value.length;
   const keep = () => (caret = ta.selectionStart ?? caret);
@@ -193,5 +231,6 @@ function openBuilder(
   document.body.append(pop);
   ta.focus();
   ta.setSelectionRange(ta.value.length, ta.value.length);
+  explainCaret();
   check();
 }

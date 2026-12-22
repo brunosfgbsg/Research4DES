@@ -333,6 +333,15 @@ export interface HelpGroup {
   items: HelpEntry[];
 }
 
+/** Ajuda de uma função, de um valor do sistema (TNOW…) ou de um operador; null se não existir. */
+export function symbolHelp(symbol: string): HelpEntry | null {
+  const s = symbol === '!=' ? '<>' : symbol;
+  const h = Object.hasOwn(FUNC_HELP, s)
+    ? FUNC_HELP[s]
+    : [...VALUE_HELP, ...OPERATOR_HELP].find((x) => x.use[0].replace('−', '-').split(/\s+/).includes(s));
+  return h ? { use: t2(h.use), text: t2(h.text) } : null;
+}
+
 /** Funções, valores e operadores do construtor de expressões, por grupos e na língua da interface. */
 export function functionGroups(): HelpGroup[] {
   const entry = (x: { use: Text2; text: Text2 }): HelpEntry => ({ use: t2(x.use), text: t2(x.text) });
