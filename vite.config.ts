@@ -35,5 +35,7 @@ export default defineConfig({
   plugins: [versionFile()],
   test: {
     include: ['tests/**/*.test.ts'],
+    // As validações contra a teoria simulam muito; nos servidores do GitHub passam dos 5 s de origem.
+    testTimeout: 30_000,
   },
 });
