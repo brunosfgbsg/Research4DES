@@ -192,5 +192,6 @@ function openBuilder(
   });
   document.body.append(pop);
   ta.focus();
+  ta.setSelectionRange(ta.value.length, ta.value.length);
   check();
 }

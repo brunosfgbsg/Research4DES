@@ -6,9 +6,7 @@ import type { EditorStore } from '../../app/editorStore';
 import {
   addData,
   dataUsage,
-  formatExpression,
   parameterUsage,
-  parseExpression,
   removeData,
   removeParameter,
   renameData,
@@ -19,7 +17,7 @@ import {
   uniqueParamName,
   type DataKind,
 } from '../../app/modelOps';
-import { BASE_LIBRARY, checkExpression, checkInitialValue } from '../../engine';
+import { BASE_LIBRARY, checkInitialValue } from '../../engine';
 import type { ParameterDef } from '../../engine';
 import { fieldHelp } from '../../app/helpTexts';
 import { helpTitle } from '../helpPop';
@@ -32,7 +30,7 @@ const DATA: { kind: DataKind; title: string; help: string; empty: string; add: s
   {
     kind: 'resources',
     title: 'Recursos',
-    help: 'Capacidade partilhada por vários blocos (Processo, Ocupar, Libertar). A capacidade pode ser um número ou um parâmetro.',
+    help: 'Capacidade partilhada por vários blocos (Processo, Ocupar, Libertar). A capacidade pode ser um número ou uma função (ƒx), calculada no início de cada réplica.',
     empty: 'Ainda não há recursos.',
     add: 'Acrescentar recurso',
     base: 'Recurso',
@@ -138,21 +136,15 @@ export function createParametersPanel(store: EditorStore, onMessage: (msg: strin
       <p class="muted small">${d.help}</p>
       <div class="data-list" data-kind="${d.kind}">
         ${entries.length === 0 ? `<p class="muted small">${d.empty}</p>` : ''}
-        ${entries.length && d.kind === 'resources' ? `<div class="data-head">${helpTitle('Nome', fieldHelp(FIELD_KEYS[d.kind].name))}${helpTitle(d.valueLabel, fieldHelp(FIELD_KEYS[d.kind].value))}</div>` : ''}
         ${entries
-          .map(([name, v]) => {
-            const val = d.kind === 'resources' ? formatExpression((v as { capacity: unknown }).capacity) : String(v);
+          .map(([name]) => {
             const used = dataUsage(store.model, name);
             const keys = FIELD_KEYS[d.kind];
-            const nameInput = `<input data-f="name" value="${esc(name)}" aria-label="Nome">`;
-            const del = '<button type="button" class="icon-btn small" data-del title="Apagar">✕</button>';
-            const fields =
-              d.kind === 'resources'
-                ? `${nameInput}<input data-f="value" value="${esc(val)}" aria-label="${d.valueLabel}" title="${d.valueLabel}" inputmode="decimal">${del}`
-                : `<div class="field-title">${helpTitle('Nome', fieldHelp(keys.name))}</div>${nameInput}${del}
-                   <div class="field-title">${helpTitle(d.valueLabel, fieldHelp(keys.value))}</div><span data-fx></span>`;
-            return `<div class="data-row${d.kind === 'resources' ? '' : ' with-fx'}" data-name="${esc(name)}">
-              ${fields}
+            return `<div class="data-row" data-name="${esc(name)}">
+              <div class="field-title">${helpTitle('Nome', fieldHelp(keys.name))}</div>
+              <input data-f="name" value="${esc(name)}" aria-label="Nome">
+              <button type="button" class="icon-btn small" data-del title="Apagar">✕</button>
+              <div class="field-title">${helpTitle(d.valueLabel, fieldHelp(keys.value))}</div><span data-fx></span>
               <span class="muted small data-used">${used.length ? `Usado em: ${used.map(esc).join(', ')}` : 'Não está a ser usado.'}</span>
             </div>`;
           })
@@ -174,42 +166,31 @@ export function createParametersPanel(store: EditorStore, onMessage: (msg: strin
         const name = row.dataset.name!;
         const get = (f: string) => row.querySelector<HTMLInputElement>(`[data-f="${f}"]`)!;
         get('name').addEventListener('change', () => fail(store.edit((m) => renameData(m, kind, name, get('name').value.trim()))));
-        if (kind !== 'resources') bindInitialValue(row, kind, name);
-        else get('value').addEventListener('change', () =>
-          fail(
-            store.edit((m) => {
-              const v = parseExpression(get('value').value);
-              if (v === null) return 'Indique a capacidade.';
-              if (typeof v === 'string') {
-                const e = checkExpression(m, v);
-                if (e) return e;
-              } else if (!(v >= 0)) return 'A capacidade tem de ser positiva.';
-              setData(m, kind, name, v);
-            }),
-          ),
-        );
+        bindValue(row, kind, name);
         row.querySelector('[data-del]')!.addEventListener('click', () => store.edit((m) => removeData(m, kind, name)));
       });
     });
   }
 
-  /** Valor inicial de uma variável ou atributo: número ou função, com o construtor ƒx. */
-  function bindInitialValue(row: HTMLElement, kind: 'variables' | 'attributes', name: string): void {
+  /** Capacidade de um recurso ou valor inicial de uma variável ou atributo: número ou função, com o construtor ƒx. */
+  function bindValue(row: HTMLElement, kind: DataKind, name: string): void {
+    const isResource = kind === 'resources';
     const field = exprInput(
       store.model,
-      store.model[kind]?.[name],
+      isResource ? store.model.resources?.[name]?.capacity : store.model[kind]?.[name],
       (v) => {
-        if (typeof v !== 'number' && typeof v !== 'string') return fail('Indique o valor inicial.');
+        if (typeof v !== 'number' && typeof v !== 'string') return fail(isResource ? 'Indique a capacidade.' : 'Indique o valor inicial.');
+        if (isResource && typeof v === 'number' && v < 0) return fail('A capacidade não pode ser negativa.');
         fail(store.edit((m) => setData(m, kind, name, v)));
       },
       (msg) => onMessage(msg, true),
       {
-        title: 'Valor inicial: número ou função, ex.: UNIF(1, 5)',
+        title: isResource ? 'Capacidade: número ou função, ex.: round(UNIF(1, 5))' : 'Valor inicial: número ou função, ex.: UNIF(1, 5)',
         check: (src) => checkInitialValue(store.model, BASE_LIBRARY, kind, name, src),
         attributes: kind === 'attributes',
       },
     );
-    field.querySelector('input')!.setAttribute('aria-label', 'Valor inicial');
+    field.querySelector('input')!.setAttribute('aria-label', isResource ? 'Capacidade' : 'Valor inicial');
     row.querySelector('[data-fx]')!.replaceWith(field);
   }
 

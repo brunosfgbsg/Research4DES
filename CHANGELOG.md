@@ -3,6 +3,13 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.3.7 · 2026-12-22
+
+- Painel Modelo: a **capacidade dos recursos** passa a ter o construtor de expressões (ƒx), como as variáveis e os atributos. A função é calculada uma vez, no início de cada réplica, e a capacidade fica fixa até ao fim dessa réplica.
+- A capacidade pode usar parâmetros, variáveis, capacidades de outros recursos e funções aleatórias (antes, uma função aleatória dava erro ao correr). Não pode usar atributos, que são de cada entidade. Para ter unidades inteiras, use `round()`, por exemplo `round(UNIF(1, 5))`.
+- Se a capacidade calculada for negativa ou não for um número, a simulação pára e indica o recurso e o valor.
+- Corrigido no construtor de expressões: tocar numa segunda função ou valor apagava o que já estava escrito. Agora insere no sítio do cursor, e dentro dos parênteses da função anterior.
+
 ## v0.3.6 · 2026-12-22
 
 - Painel Modelo: os parâmetros deixam de ter **mínimo** e **máximo**. O intervalo a experimentar define-se só na **Decisão autónoma**, no passo 1, onde se escolhe o que variar.

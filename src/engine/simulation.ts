@@ -26,7 +26,6 @@ import {
   type Assignment,
   assignmentKind,
   type Branch,
-  type InitialValue,
   type Link,
   type Model,
   type ObjectTypeDef,
@@ -205,7 +204,7 @@ export class Simulation {
   private currentObj: ObjRuntime | null = null;
   /** Fonte de aleatoriedade em uso (nome da propriedade, "Decidir", "Ligacoes"…). */
   private currentSource = '';
-  /** Fonte de aleatoriedade de um valor do modelo que não pertence a nenhum objeto (variáveis). */
+  /** Fonte de aleatoriedade de um valor do modelo que não pertence a nenhum objeto (variáveis e capacidades). */
   private modelSource = '';
   /** Atributos declarados: os que são números e os que são calculados, pela ordem de cálculo. */
   private fixedAttributes: Record<string, Value> = {};
@@ -298,8 +297,8 @@ export class Simulation {
     }
     // Valores iniciais das variáveis e capacidades, cada um depois daqueles de que depende
     for (const { kind, name } of startOrder(model, library).order) {
-      if (kind === 'variable') this.vars[name] = this.initialVariable(name, model.variables![name]);
-      else if (kind === 'resource') this.resources.get(name)!.capacity = this.evalNum(model.resources![name].capacity, null, null);
+      if (kind === 'variable') this.vars[name] = this.modelValue(`Variavel_${name}`, model.variables![name]);
+      else if (kind === 'resource') this.resources.get(name)!.capacity = this.resourceCapacity(name, model.resources![name].capacity);
       else {
         const o = this.objects.get(name)!;
         o.ownResource!.capacity = this.evalNum({ prop: o.type.capacityProperty }, o, null);
@@ -312,9 +311,16 @@ export class Simulation {
     }
   }
 
-  /** Valor inicial de uma variável. Se for aleatório, usa um stream próprio dessa variável. */
-  private initialVariable(name: string, value: InitialValue): Value {
-    this.modelSource = `Variavel_${name}`;
+  /** Capacidade de um recurso, calculada no início da réplica. */
+  private resourceCapacity(name: string, value: ValueExpr): number {
+    const v = this.modelValue(`Recurso_${name}`, value);
+    if (typeof v !== 'number' || !(v >= 0)) throw new Error(`Recurso ${name}: a capacidade calculada foi ${v}; tem de ser um número igual ou superior a zero`);
+    return v;
+  }
+
+  /** Valor do modelo calculado sem objeto nem entidade. Se for aleatório, usa um stream próprio dessa fonte. */
+  private modelValue(source: string, value: ValueExpr): Value {
+    this.modelSource = source;
     try {
       return this.evalValue(value, null, null);
     } finally {

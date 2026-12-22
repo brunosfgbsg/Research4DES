@@ -77,6 +77,27 @@ describe('valores iniciais por função', () => {
     expect(validateModel(m, BASE_LIBRARY).join()).toContain('círculo');
   });
 
+  it('a capacidade de um recurso pode ser uma função, calculada uma vez por réplica', () => {
+    const m = model('CR(R)', { parameters: { P: { default: 4 } }, variables: { V: 'P + 1' }, resources: { R: { capacity: 'V * 2' } } });
+    expect(run(m)['X.Media']).toBe(10);
+    m.resources!.R.capacity = 'round(UNIF(1, 100))';
+    const a = run(m, 0);
+    expect(a['X.Minimo']).toBe(a['X.Maximo']);
+    expect(run(m, 1)['X.Media']).not.toBe(a['X.Media']);
+    expect(run(m, 0)['X.Media']).toBe(a['X.Media']);
+    m.resources!.R.capacity = 'P - 10';
+    expect(() => run(m)).toThrow('a capacidade calculada foi -6');
+  });
+
+  it('a capacidade recusa atributos e círculos', () => {
+    const m = model('1', { variables: { V: 'CR(R)' }, attributes: { C: 1 }, resources: { R: { capacity: 1 } } });
+    const c = (x: string) => checkInitialValue(m, BASE_LIBRARY, 'resources', 'R', x);
+    expect(c('C + 1')).toBe('a capacidade não pode usar C, que é de cada entidade');
+    expect(c('V')).toContain('círculo');
+    expect(c('Nada')).toContain('nome desconhecido');
+    expect(c('round(TRIA(1, 2, 4))')).toBeNull();
+  });
+
   it('mudar o nome acompanha as funções e o uso é indicado', () => {
     const m = model('1', { parameters: { P: { default: 1 } }, resources: { R: { capacity: { param: 'P' } } } });
     addData(m, 'variables', 'A', 'P * 2');

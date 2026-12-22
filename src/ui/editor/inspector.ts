@@ -8,6 +8,7 @@ import { nameBase } from '../../app/names';
 import {
   copyTypeForObject,
   deriveTypeForObject,
+  formatExpression,
   formatScalar,
   getType,
   isModelType,
@@ -328,7 +329,7 @@ export function createInspector(store: EditorStore, onMessage: (msg: string, isE
         const sel = document.createElement('select');
         const names = Object.keys(m.resources ?? {});
         sel.innerHTML =
-          names.map((r) => `<option value="${esc(r)}">${esc(r)} (capacidade ${esc(formatScalar(m.resources![r].capacity))})</option>`).join('') +
+          names.map((r) => `<option value="${esc(r)}">${esc(r)} (capacidade ${esc(formatExpression(m.resources![r].capacity))})</option>`).join('') +
           (names.includes(String(pv)) || !pv ? '' : `<option value="${esc(String(pv))}">${esc(String(pv))} (não existe)</option>`) +
           `<option value="__new">+ Novo recurso…</option>`;
         sel.value = String(pv ?? '');

@@ -270,8 +270,8 @@ const D: Record<string, string> = {
   'Guardado:': 'Saved:',
   'Não foi possível ler o ficheiro:': 'Could not read the file:',
   // separador Modelo
-  'Capacidade partilhada por vários blocos (Processo, Ocupar, Libertar). A capacidade pode ser um número ou um parâmetro.':
-    'Capacity shared by several blocks (Process, Seize, Release). The capacity can be a number or a parameter.',
+  'Capacidade partilhada por vários blocos (Processo, Ocupar, Libertar). A capacidade pode ser um número ou uma função (ƒx), calculada no início de cada réplica.':
+    'Capacity shared by several blocks (Process, Seize, Release). The capacity can be a number or a function (ƒx), computed at the start of each replication.',
   'Ainda não há recursos.': 'No resources yet.',
   'Acrescentar recurso': 'Add resource',
   'Variáveis globais': 'Global variables',
@@ -296,7 +296,8 @@ const D: Record<string, string> = {
   'Indique o valor inicial.': 'Enter the initial value.',
   'Valor inicial: número ou função, ex.: UNIF(1, 5)': 'Initial value: number or function, e.g. UNIF(1, 5)',
   'Indique a capacidade.': 'Enter the capacity.',
-  'A capacidade tem de ser positiva.': 'The capacity must be positive.',
+  'A capacidade não pode ser negativa.': 'The capacity cannot be negative.',
+  'Capacidade: número ou função, ex.: round(UNIF(1, 5))': 'Capacity: number or function, e.g. round(UNIF(1, 5))',
   Valor: 'Value',
   'só valores inteiros': 'integer values only',
   Mínimo: 'Minimum',
@@ -616,6 +617,9 @@ const P: [RegExp, string][] = [
   [/: expressão inválida /g, ': invalid expression '],
   [/o valor inicial não pode usar (.+), que é de cada entidade/g, 'the initial value cannot use $1, which belongs to each entity'],
   [/Valores iniciais que dependem uns dos outros em círculo:/g, 'Initial values that depend on each other in a circle:'],
+  [/a capacidade não pode usar (.+), que é de cada entidade/g, 'the capacity cannot use $1, which belongs to each entity'],
+  [/^Recurso (\S+): a capacidade calculada foi (.+); tem de ser um número igual ou superior a zero/, 'Resource $1: the computed capacity was $2; it must be a number equal to or greater than zero'],
+  [/^Recurso (\S+): /, 'Resource $1: '],
   [/: indique o valor inicial$/, ': enter the initial value'],
   [/^Variável (\S+): /, 'Variable $1: '],
   [/^Atributo (\S+): /, 'Attribute $1: '],

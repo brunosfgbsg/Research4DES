@@ -226,7 +226,7 @@ export const FIELD_HELP = {
   paramDescription: ['Nota sobre o que o parâmetro representa. Não altera a simulação.', 'Note about what the parameter represents. It does not change the simulation.'],
   resources: ['Meios partilhados pelos blocos, como operadores ou máquinas.', 'Means shared by the blocks, such as operators or machines.'],
   resourceName: ['Nome por que o recurso é escolhido nos blocos e usado nas expressões.', 'Name by which the resource is chosen in blocks and used in expressions.'],
-  resourceCapacity: ['Quantas unidades do recurso existem. Pode ser um número ou uma expressão com parâmetros.', 'How many units of the resource there are. It can be a number or an expression with parameters.'],
+  resourceCapacity: ['Quantas unidades do recurso existem. Número ou função, calculada no início de cada réplica. Para ter unidades inteiras, use round().', 'How many units of the resource there are. Number or function, computed at the start of each replication. For whole units, use round().'],
   variables: ['Valores globais do modelo, iguais para todas as entidades. Os blocos Atribuir podem mudá-los.', 'Global values of the model, the same for all entities. Assign blocks can change them.'],
   variableName: ['Nome por que a variável é usada nas expressões e nos blocos Atribuir.', 'Name by which the variable is used in expressions and in Assign blocks.'],
   variableValue: ['Número ou função que dá o valor da variável. É calculado no início de cada réplica.', 'Number or function that gives the value of the variable. It is computed at the start of each replication.'],

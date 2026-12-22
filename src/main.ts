@@ -28,6 +28,8 @@ document.addEventListener('focusin', (e) => {
   const t = e.target;
   if (!(t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement)) return;
   if (t instanceof HTMLInputElement && !SELECTABLE.includes(t.type)) return;
+  // no construtor de expressões o cursor é que diz onde se insere: selecionar tudo apagava o que já lá está
+  if (t.closest('.fx-pop')) return;
   const all = () => {
     try {
       t.select();

@@ -443,7 +443,6 @@ export function validateModel(model: Model, library: ObjectTypeDef[]): string[] 
       }
     }
   }
-  for (const [name, r] of Object.entries(model.resources ?? {})) checkValue(r.capacity, `Recurso ${name}`, known, errors);
   errors.push(...initialValueErrors(model, library).map((e) => e.message));
   // Parâmetros usados mas não declarados
   const declared = new Set(Object.keys(model.parameters ?? {}));
@@ -693,7 +692,7 @@ export function attributeOrder(model: Model): { order: string[]; cycle?: string[
 }
 
 interface InitialValueError {
-  /** Variáveis e atributos a que o problema diz respeito. */
+  /** Recursos, variáveis e atributos a que o problema diz respeito. */
   names: string[];
   message: string;
 }
@@ -707,12 +706,23 @@ function initialValueErrors(model: Model, library: ObjectTypeDef[]): InitialValu
     else checkValue(v, where, known, errors);
     out.push(...errors.map((message) => ({ names: [name], message })));
   };
+  // calculados sem nenhuma entidade: não podem usar atributos
+  const noAttributes = (name: string, v: unknown, where: string, what: string): void => {
+    for (const n of valueReferences(v).names)
+      if (known.values.has(n) && !known.variables.has(n) && !(n in (model.parameters ?? {})))
+        out.push({ names: [name], message: `${where}: ${what} não pode usar ${n}, que é de cada entidade` });
+  };
+  for (const [name, r] of Object.entries(model.resources ?? {})) {
+    const where = `Recurso ${name}`;
+    const errors: string[] = [];
+    checkValue(r.capacity, where, known, errors);
+    out.push(...errors.map((message) => ({ names: [name], message })));
+    noAttributes(name, r.capacity, where, 'a capacidade');
+  }
   for (const [name, v] of Object.entries(model.variables ?? {})) {
     const where = `Variável ${name}`;
     check(name, v, where);
-    for (const n of valueReferences(v).names)
-      if (known.values.has(n) && !known.variables.has(n) && !(n in (model.parameters ?? {})))
-        out.push({ names: [name], message: `${where}: o valor inicial não pode usar ${n}, que é de cada entidade` });
+    noAttributes(name, v, where, 'o valor inicial');
   }
   for (const [name, v] of Object.entries(model.attributes ?? {})) check(name, v, `Atributo ${name}`);
   for (const cycle of [startOrder(model, library).cycle, attributeOrder(model).cycle])
@@ -720,16 +730,16 @@ function initialValueErrors(model: Model, library: ObjectTypeDef[]): InitialValu
   return out;
 }
 
-/** Verifica o valor inicial de uma variável ou atributo antes de o guardar: primeira mensagem de erro, ou null. */
+/** Verifica a capacidade de um recurso ou o valor inicial de uma variável ou atributo antes de o guardar: primeira mensagem de erro, ou null. */
 export function checkInitialValue(
   model: Model,
   library: ObjectTypeDef[],
-  kind: 'variables' | 'attributes',
+  kind: 'resources' | 'variables' | 'attributes',
   name: string,
   value: InitialValue,
 ): string | null {
-  const candidate: Model = { ...flattenModel(model), [kind]: { ...(model[kind] ?? {}), [name]: value } };
-  const prefix = `${kind === 'variables' ? 'Variável' : 'Atributo'} ${name}: `;
+  const candidate: Model = { ...flattenModel(model), [kind]: { ...(model[kind] ?? {}), [name]: kind === 'resources' ? { ...model.resources?.[name], capacity: value } : value } };
+  const prefix = `${{ resources: 'Recurso', variables: 'Variável', attributes: 'Atributo' }[kind]} ${name}: `;
   const err = initialValueErrors(candidate, library).find((e) => e.names.includes(name));
   if (!err) return null;
   return err.message.startsWith(prefix) ? err.message.slice(prefix.length) : err.message;
