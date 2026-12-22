@@ -758,6 +758,7 @@ html, body { overscroll-behavior: none; }
   .exp-tabs button { padding: 7px 4px; font-size: 12.5px; line-height: 1.25; white-space: normal; text-align: center; }
 }
 .param-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.param-grid.one { grid-template-columns: minmax(0, 1fr); }
 .param-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (max-width: 420px) { .study-card .param-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 420px) {

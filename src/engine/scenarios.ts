@@ -30,6 +30,8 @@ export interface StudyConstraint {
 
 export interface StudyDef {
   factors: StudyFactor[];
+  /** Intervalos dos parâmetros que não estão escolhidos para variar (para não se perderem). */
+  ranges?: Record<string, { min?: number; max?: number }>;
   objective: { sense: 'min' | 'max'; terms: ObjectiveTerm[] };
   constraints?: StudyConstraint[];
   /** Número de cenários do desenho inicial (por omissão, 10 × fatores). */
@@ -78,12 +80,19 @@ export function validateStudy(model: Model, s: StudyDef): string[] {
   return errors;
 }
 
-/** Desenho por omissão: os parâmetros com mínimo e máximo; objetivo a definir. */
-export function defaultStudy(model: Model): StudyDef {
-  const factors = Object.entries(model.parameters ?? {})
-    .filter(([, p]) => p.min !== undefined && p.max !== undefined && p.min < p.max)
-    .map(([param, p]) => ({ param, min: p.min!, max: p.max!, integer: p.integer || undefined }));
+/** Estudo por omissão: os fatores dados e o tempo no sistema como objetivo a minimizar. */
+export function defaultStudy(factors: StudyFactor[] = []): StudyDef {
   return { factors, objective: { sense: 'min', terms: [{ kind: 'stat', name: 'Sistema.TempoEmSistema', weight: 1 }] } };
+}
+
+/** Intervalo sugerido para um parâmetro ainda sem intervalo: de metade ao dobro do valor atual. */
+export function suggestRange(value: number, integer = false): { min: number; max: number } {
+  if (value === 0) return { min: 0, max: 1 };
+  const [a, b] = [value / 2, value * 2].sort((x, y) => x - y);
+  if (!integer) return { min: a, max: b };
+  // um valor positivo nunca desce a 0 (por exemplo, zero operadores)
+  const min = value > 0 ? Math.max(1, Math.floor(a)) : Math.floor(a);
+  return { min, max: Math.max(min + 1, Math.ceil(b)) };
 }
 
 // ---------- hipercubo latino ----------

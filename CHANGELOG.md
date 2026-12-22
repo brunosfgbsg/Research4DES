@@ -3,6 +3,14 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.3.6 · 2026-12-22
+
+- Painel Modelo: os parâmetros deixam de ter **mínimo** e **máximo**. O intervalo a experimentar define-se só na **Decisão autónoma**, no passo 1, onde se escolhe o que variar.
+- Nos modelos já existentes, os limites passam automaticamente para a Decisão autónoma, e os parâmetros que já estavam escolhidos para variar continuam escolhidos.
+- Decisão autónoma: ao escolher um parâmetro ainda sem intervalo, a app sugere de metade ao dobro do valor atual. Ao deixar de o escolher, o intervalo fica guardado.
+- Os parâmetros novos são criados com **só valores inteiros** ligado. Ao escrever um valor com casas decimais, a opção desliga-se e a app avisa. Mudar a opção no Modelo atualiza também a Decisão autónoma.
+- Corrigido: mudar o nome de um parâmetro, ou apagá-lo, passa a atualizar também os parâmetros a variar na Decisão autónoma (antes ficava um erro sem forma de o resolver).
+
 ## v0.3.5 · 2026-12-22
 
 - Experiências: o AHP passa a servir só para calcular os pesos dos indicadores. O separador AHP desaparece; as comparações dois a dois ficam no separador **Decisão**, como alternativa a escrever os pesos.

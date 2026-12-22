@@ -14,6 +14,7 @@ import {
   objectiveSurface,
   pickFinalists,
   runReplication,
+  suggestRange,
   validateModel,
   validateStudy,
   type Design,
@@ -145,7 +146,7 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
   };
 
   const study = (): StudyDef => {
-    const s = clone(store.model.study ?? defaultStudy(store.model));
+    const s = clone(store.model.study ?? defaultStudy());
     return frozen ? { ...clone(frozen), sequential: s.sequential, selection: s.selection } : s;
   };
   const save = (fn: (s: StudyDef) => string | void) => {
@@ -153,7 +154,8 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
       const s = study();
       const e = fn(s);
       if (e) return e;
-      m.study = s;
+      // durante a análise só mudam as definições dos passos 4 e 5; o problema do modelo fica como está
+      m.study = frozen ? { ...(m.study ?? defaultStudy()), sequential: s.sequential, selection: s.selection } : s;
     });
     if (err) onMessage(err, true);
     render();
@@ -213,15 +215,17 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
         ${lockNote}
         <fieldset class="plain-set" ${flow.started ? 'disabled' : ''}>
         <h4>Parâmetros a variar</h4>
+        ${params.length ? `<p class="muted small">${tr('Escolha os parâmetros e o intervalo a experimentar em cada um. Ao escolher um parâmetro sem intervalo, a app sugere de metade ao dobro do valor atual.', 'Choose the parameters and the range to try for each one. When you choose a parameter without a range, the app suggests from half to double the current value.')}</p>` : ''}
         ${params.length === 0 ? '<p class="muted small">O modelo não tem parâmetros. Crie-os no separador Modelo e use-os nas propriedades dos blocos.</p>' : ''}
         <table class="study-table"><thead><tr><th></th><th>Parâmetro</th><th>Mínimo</th><th>Máximo</th><th>Inteiro</th></tr></thead><tbody>
         ${params
           .map(([n, p]) => {
             const f = s.factors.find((x) => x.param === n);
             const on = !!f;
+            const r = f ?? s.ranges?.[n];
             return `<tr data-p="${esc(n)}"><td><input type="checkbox" data-f="on" ${on ? 'checked' : ''}></td><td>${esc(n)}<br><span class="muted small">atual ${fmtNum(p.default, 3)}</span></td>
-              <td><input data-f="min" inputmode="decimal" value="${on ? f!.min : p.min ?? ''}" ${on ? '' : 'disabled'}></td>
-              <td><input data-f="max" inputmode="decimal" value="${on ? f!.max : p.max ?? ''}" ${on ? '' : 'disabled'}></td>
+              <td><input data-f="min" inputmode="decimal" value="${r?.min ?? ''}" ${on ? '' : 'disabled'}></td>
+              <td><input data-f="max" inputmode="decimal" value="${r?.max ?? ''}" ${on ? '' : 'disabled'}></td>
               <td><input type="checkbox" data-f="int" ${(on ? f!.integer : p.integer) ? 'checked' : ''} ${on ? '' : 'disabled'}></td></tr>`;
           })
           .join('')}
@@ -434,11 +438,17 @@ export function createStudyView(store: EditorStore, onMessage: (m: string, err?:
       tr.querySelectorAll('input').forEach((inp) =>
         inp.addEventListener('change', () =>
           save((st) => {
+            const old = st.factors.find((f) => f.param === name);
             st.factors = st.factors.filter((f) => f.param !== name);
-            if (!get('on').checked) return;
-            const p = store.model.parameters![name];
-            const min = get('min').value.trim() === '' ? p.min ?? p.default : num(get('min').value);
-            const max = get('max').value.trim() === '' ? p.max ?? p.default : num(get('max').value);
+            if (!get('on').checked) {
+              // o intervalo fica guardado para quando o parâmetro voltar a ser escolhido
+              if (old) (st.ranges ??= {})[name] = { min: old.min, max: old.max };
+              return;
+            }
+            delete st.ranges?.[name];
+            const hint = suggestRange(store.model.parameters![name].default, get('int').checked);
+            const min = get('min').value.trim() === '' ? hint.min : num(get('min').value);
+            const max = get('max').value.trim() === '' ? hint.max : num(get('max').value);
             const order = Object.keys(store.model.parameters ?? {});
             st.factors.push({ param: name, min, max, integer: get('int').checked || undefined });
             st.factors.sort((a, b) => order.indexOf(a.param) - order.indexOf(b.param));

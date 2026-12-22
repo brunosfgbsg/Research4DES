@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BANK_MODEL, defaultStudy, designQuality, latinHypercube, makeDesign, runStudy, validateStudy, type StudyDef } from '../src/engine';
+import { BANK_MODEL, suggestRange, designQuality, latinHypercube, makeDesign, runStudy, validateStudy, type StudyDef } from '../src/engine';
 
 describe('hipercubo latino', () => {
   it('um ponto por fatia em cada eixo', () => {
@@ -26,7 +26,7 @@ describe('hipercubo latino', () => {
 describe('estudo de cenários', () => {
   it('banco: o melhor número de caixas equilibra espera e custo', () => {
     const s: StudyDef = {
-      ...defaultStudy(BANK_MODEL),
+      ...BANK_MODEL.study!,
       objective: { sense: 'min', terms: [{ kind: 'stat', name: 'Fila_Atendimento.TempoMedio', weight: 1 }, { kind: 'param', name: 'NumeroCaixas', weight: 0.5 }] },
       replications: 5,
       length: 3000,
@@ -43,7 +43,7 @@ describe('estudo de cenários', () => {
     const s: StudyDef = { factors: [], objective: { sense: 'min', terms: [] } };
     expect(validateStudy(BANK_MODEL, s).length).toBe(2);
     const ok: StudyDef = {
-      ...defaultStudy(BANK_MODEL),
+      ...BANK_MODEL.study!,
       constraints: [{ stat: 'Caixa.Utilizacao', op: '>=', value: 0.5 }],
       replications: 3,
       length: 2000,
@@ -58,5 +58,15 @@ describe('desenho com fatores inteiros', () => {
   it('não repete cenários', () => {
     const d = makeDesign({ factors: [{ param: 'n', min: 1, max: 6, integer: true }], objective: { sense: 'min', terms: [] } });
     expect(d.points.map((p) => p.n).sort()).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+});
+
+describe('intervalo sugerido', () => {
+  it('vai de metade ao dobro do valor e o mínimo é sempre menor do que o máximo', () => {
+    expect(suggestRange(3)).toEqual({ min: 1.5, max: 6 });
+    expect(suggestRange(3, true)).toEqual({ min: 1, max: 6 });
+    expect(suggestRange(1, true)).toEqual({ min: 1, max: 2 });
+    expect(suggestRange(-4, true)).toEqual({ min: -8, max: -2 });
+    for (const v of [-3, -1, -0.2, 0, 0.2, 0.5, 1, 7]) for (const i of [true, false]) expect(suggestRange(v, i).min).toBeLessThan(suggestRange(v, i).max);
   });
 });

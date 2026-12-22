@@ -90,6 +90,27 @@ describe('operações de edição', () => {
     expect(() => parseModel('x')).toThrow(/JSON/);
   });
 
+  it('os limites dos parâmetros dos modelos antigos passam para a Decisão autónoma', () => {
+    const old = { ...newModel(), parameters: { A: { default: 2, min: 1, max: 4, integer: true }, B: { default: 1, min: 0 }, C: { default: 5 } } };
+    const m = parseModel(JSON.stringify(old));
+    expect(m.parameters).toEqual({ A: { default: 2, integer: true }, B: { default: 1 }, C: { default: 5 } });
+    expect(m.study!.factors).toEqual([{ param: 'A', min: 1, max: 4, integer: true }]);
+    expect(m.study!.ranges).toEqual({ B: { min: 0, max: undefined } });
+    // com estudo gravado, a escolha dos parâmetros não muda
+    const st = { factors: [{ param: 'B', min: 2, max: 3 }], objective: { sense: 'min' as const, terms: [] } };
+    const s = new EditorStore(memStorage());
+    s.load({ ...old, study: st } as never);
+    expect(s.model.study!.factors).toEqual(st.factors);
+    expect(s.model.study!.ranges).toEqual({ A: { min: 1, max: 4 } });
+    // renomear e apagar acompanham o estudo
+    renameParameter(s.model, 'A', 'A2');
+    renameParameter(s.model, 'B', 'B2');
+    expect(s.model.study!.ranges).toEqual({ A2: { min: 1, max: 4 } });
+    expect(s.model.study!.factors[0].param).toBe('B2');
+    removeParameter(s.model, 'B2');
+    expect(s.model.study!.factors).toEqual([]);
+  });
+
   it('o exemplo da linha com dois postos corre', () => {
     const r = runExperiment(LINE2_MODEL, { length: 20000, warmup: 2000, replications: 3, seed: 1 });
     expect(r.summary['Posto1.Utilizacao'].mean).toBeGreaterThan(0.6);

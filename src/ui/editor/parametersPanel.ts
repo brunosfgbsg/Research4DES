@@ -1,6 +1,6 @@
 /**
  * Parâmetros do modelo: valores que vêm de fora e que as experiências (e mais tarde a
- * geração de cenários) fazem variar entre os limites mínimo e máximo.
+ * geração de cenários) fazem variar. O intervalo a experimentar define-se na Decisão autónoma.
  */
 import type { EditorStore } from '../../app/editorStore';
 import {
@@ -26,6 +26,7 @@ import { helpTitle } from '../helpPop';
 import { esc } from '../util';
 import { exprInput } from './exprInput';
 import { nameBase } from '../../app/names';
+import { tr } from '../../app/i18n';
 
 const DATA: { kind: DataKind; title: string; help: string; empty: string; add: string; base: string; valueLabel: string }[] = [
   {
@@ -76,8 +77,7 @@ export function createParametersPanel(store: EditorStore, onMessage: (msg: strin
     const entries = Object.entries(params);
     el.innerHTML = `
       <h3>${helpTitle('Parâmetros', fieldHelp('parameters'))}</h3>
-      <p class="muted small">Escreva o nome de um parâmetro numa propriedade de um objeto para a ligar a ele.
-        O mínimo e o máximo servem para a geração automática de cenários.</p>
+      <p class="muted small">Escreva o nome de um parâmetro numa propriedade de um objeto para a ligar a ele.</p>
       <div class="param-list">
         ${entries.length === 0 ? '<p class="muted small">Ainda não há parâmetros.</p>' : ''}
         ${entries.map(([name, p]) => card(name, p, parameterUsage(store.model, name))).join('')}
@@ -87,7 +87,7 @@ export function createParametersPanel(store: EditorStore, onMessage: (msg: strin
     bindData();
 
     el.querySelector('#p-add')!.addEventListener('click', () => {
-      store.edit((m) => setParameter(m, uniqueParamName(m), { default: 1 }));
+      store.edit((m) => setParameter(m, uniqueParamName(m), { default: 1, integer: true }));
     });
 
     el.querySelectorAll<HTMLElement>('.param-card').forEach((c) => {
@@ -95,27 +95,36 @@ export function createParametersPanel(store: EditorStore, onMessage: (msg: strin
       const get = (f: string) => c.querySelector<HTMLInputElement>(`[data-f="${f}"]`)!;
       c.querySelectorAll('input').forEach((inp) =>
         inp.addEventListener('change', () => {
+          const before = store.model.parameters![name];
           const newName = get('name').value.trim();
           const num = (f: string) => (get(f).value.trim() === '' ? undefined : Number(get(f).value.replace(',', '.')));
           const def: ParameterDef = {
             default: num('default') ?? 0,
-            min: num('min'),
-            max: num('max'),
             integer: get('integer').checked || undefined,
             description: get('description').value.trim() || undefined,
           };
+          let decimal = false;
           const err = store.edit((m) => {
-            if ([def.default, def.min, def.max].some((v) => v !== undefined && !Number.isFinite(v))) return 'Os valores têm de ser números.';
-            if (def.min !== undefined && def.max !== undefined && def.min > def.max) return 'O mínimo não pode ser maior do que o máximo.';
+            if (!Number.isFinite(def.default)) return 'Os valores têm de ser números.';
+            if (def.integer && !Number.isInteger(def.default)) {
+              if (inp.dataset.f === 'integer') return tr('O valor deste parâmetro não é inteiro. Mude primeiro o valor.', 'The value of this parameter is not an integer. Change the value first.');
+              if (inp.dataset.f === 'default') {
+                def.integer = undefined;
+                decimal = true;
+              }
+            }
             const e = renameParameter(m, name, newName);
             if (e) return e;
             setParameter(m, newName, JSON.parse(JSON.stringify(def)) as ParameterDef);
+            // "só valores inteiros" descreve o parâmetro: vale também para o estudo já definido
+            const f = m.study?.factors.find((x) => x.param === newName);
+            if (f && !!def.integer !== !!before.integer) f.integer = def.integer;
           });
           if (err) {
             onMessage(err, true);
             lastKey = '';
             render();
-          }
+          } else if (decimal) onMessage(tr(`${newName}: "só valores inteiros" foi desligado, porque o valor tem casas decimais.`, `${newName}: "integer values only" was turned off, because the value has decimals.`));
         }),
       );
       c.querySelector('[data-del]')!.addEventListener('click', () => store.edit((m) => removeParameter(m, name)));
@@ -212,17 +221,14 @@ export function createParametersPanel(store: EditorStore, onMessage: (msg: strin
   }
 
   function card(name: string, p: ParameterDef, usedBy: string[]): string {
-    const v = (x: number | undefined) => (x === undefined ? '' : String(x));
     return `<div class="param-card" data-name="${esc(name)}">
       <div class="field-title">${helpTitle('Nome', fieldHelp('paramName'))}</div>
       <div class="param-row">
         <input data-f="name" value="${esc(name)}" aria-label="Nome" class="param-name">
         <button type="button" class="icon-btn small" data-del title="Apagar parâmetro">✕</button>
       </div>
-      <div class="param-grid">
-        <label>${helpTitle('Valor', fieldHelp('paramValue'))}<input data-f="default" value="${v(p.default)}" inputmode="decimal"></label>
-        <label>${helpTitle('Mínimo', fieldHelp('paramMin'))}<input data-f="min" value="${v(p.min)}" inputmode="decimal"></label>
-        <label>${helpTitle('Máximo', fieldHelp('paramMax'))}<input data-f="max" value="${v(p.max)}" inputmode="decimal"></label>
+      <div class="param-grid one">
+        <label>${helpTitle('Valor', fieldHelp('paramValue'))}<input data-f="default" value="${p.default}" inputmode="decimal"></label>
       </div>
       <label class="check small"><input type="checkbox" data-f="integer" ${p.integer ? 'checked' : ''}> ${helpTitle('só valores inteiros', fieldHelp('paramInteger'))}</label>
       <div class="field-title">${helpTitle('Descrição', fieldHelp('paramDescription'))}</div>

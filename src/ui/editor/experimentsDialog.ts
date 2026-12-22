@@ -85,7 +85,15 @@ function signature(m: Model): string {
 function loadResults(m: Model): { results: TradResults; sig: string } | null {
   try {
     const raw = localStorage.getItem(resultKey(m));
-    return raw ? (JSON.parse(raw) as { results: TradResults; sig: string }) : null;
+    if (!raw) return null;
+    const saved = JSON.parse(raw) as { results: TradResults; sig: string };
+    // até à v0.3.5 a assinatura incluía os limites dos parâmetros, que não influenciam os resultados
+    const sig = JSON.parse(saved.sig) as { parameters?: Record<string, { min?: number; max?: number }> };
+    for (const p of Object.values(sig.parameters ?? {})) {
+      delete p.min;
+      delete p.max;
+    }
+    return { ...saved, sig: JSON.stringify(sig) };
   } catch {
     return null;
   }

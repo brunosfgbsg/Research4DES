@@ -214,8 +214,6 @@ export interface OutputsSpec {
 
 export interface ParameterDef {
   default: number;
-  min?: number;
-  max?: number;
   integer?: boolean;
   description?: string;
 }

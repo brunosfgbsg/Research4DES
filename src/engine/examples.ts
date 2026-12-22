@@ -1,5 +1,6 @@
 /** Modelos de exemplo, usados nos testes e na demonstração. */
 import { MODEL_FORMAT, MODEL_FORMAT_VERSION, type Model } from './model';
+import { defaultStudy } from './scenarios';
 
 /** Fila M/M/c: chegadas de Poisson, c servidores com serviço exponencial. */
 export const MMC_MODEL: Model = {
@@ -9,10 +10,15 @@ export const MMC_MODEL: Model = {
   description: 'Chegadas exponenciais, um posto com c servidores e tempos de serviço exponenciais.',
   timeUnit: 'min',
   parameters: {
-    TempoEntreChegadas: { default: 1, min: 0.5, max: 2, description: 'Média do tempo entre chegadas.' },
-    TempoServico: { default: 0.8, min: 0.1, max: 2, description: 'Média do tempo de serviço.' },
-    Servidores: { default: 1, min: 1, max: 5, integer: true, description: 'Número de servidores.' },
+    TempoEntreChegadas: { default: 1, description: 'Média do tempo entre chegadas.' },
+    TempoServico: { default: 0.8, description: 'Média do tempo de serviço.' },
+    Servidores: { default: 1, integer: true, description: 'Número de servidores.' },
   },
+  study: defaultStudy([
+    { param: 'TempoEntreChegadas', min: 0.5, max: 2 },
+    { param: 'TempoServico', min: 0.1, max: 2 },
+    { param: 'Servidores', min: 1, max: 5, integer: true },
+  ]),
   objects: [
     {
       id: 'Chegadas',
@@ -71,10 +77,15 @@ export const LINE2_MODEL: Model = {
   description: 'Duas operações em série, com operadores variáveis em cada posto, 10% de retrabalho no posto 2 e tempos de deslocação entre postos.',
   timeUnit: 'min',
   parameters: {
-    TempoEntreChegadas: { default: 5, min: 3, max: 8, description: 'Média do tempo entre chegadas de peças.' },
-    Operadores1: { default: 1, min: 1, max: 4, integer: true, description: 'Operadores no posto 1.' },
-    Operadores2: { default: 2, min: 1, max: 4, integer: true, description: 'Operadores no posto 2.' },
+    TempoEntreChegadas: { default: 5, description: 'Média do tempo entre chegadas de peças.' },
+    Operadores1: { default: 1, integer: true, description: 'Operadores no posto 1.' },
+    Operadores2: { default: 2, integer: true, description: 'Operadores no posto 2.' },
   },
+  study: defaultStudy([
+    { param: 'TempoEntreChegadas', min: 3, max: 8 },
+    { param: 'Operadores1', min: 1, max: 4, integer: true },
+    { param: 'Operadores2', min: 1, max: 4, integer: true },
+  ]),
   objects: [
     { id: 'Entrada', type: 'Source', properties: { InterarrivalTime: { dist: 'exponential', mean: { param: 'TempoEntreChegadas' } } }, position: { x: 0, y: 0 } },
     {
@@ -109,9 +120,10 @@ export const BANK_MODEL: Model = {
   description: 'Clientes chegam ao acaso e são atendidos por duas caixas (fila M/M/2).',
   timeUnit: 'min',
   parameters: {
-    NumeroCaixas: { default: 2, min: 1, max: 4, integer: true, description: 'Número de caixas abertas.' },
+    NumeroCaixas: { default: 2, integer: true, description: 'Número de caixas abertas.' },
   },
   resources: { Caixa: { capacity: { param: 'NumeroCaixas' } } },
+  study: defaultStudy([{ param: 'NumeroCaixas', min: 1, max: 4, integer: true }]),
   objects: [
     { id: 'Chegada', type: 'Criar', properties: { TipoEntidade: 'Cliente', Intervalo: 'EXPO(1)' }, position: { x: 0, y: 0 } },
     { id: 'Atendimento', type: 'Processo', properties: { Recurso: 'Caixa', Duracao: 'EXPO(1.6)' }, position: { x: 200, y: 0 } },
@@ -161,8 +173,9 @@ export const CALLCENTER_MODEL: Model = {
   name: 'Call center com desistências',
   description: 'Se já houver 5 ou mais chamadas em espera, a chamada desiste. Conta as desistências e o tempo de espera das atendidas.',
   timeUnit: 'min',
-  parameters: { Operadores: { default: 3, min: 1, max: 6, integer: true, description: 'Operadores de serviço.' } },
+  parameters: { Operadores: { default: 3, integer: true, description: 'Operadores de serviço.' } },
   resources: { Operador: { capacity: { param: 'Operadores' } } },
+  study: defaultStudy([{ param: 'Operadores', min: 1, max: 6, integer: true }]),
   objects: [
     { id: 'Chamadas', type: 'Criar', properties: { TipoEntidade: 'Chamada', Intervalo: 'EXPO(1)' }, position: { x: 0, y: 0 } },
     {
@@ -193,8 +206,9 @@ export const ASSEMBLY_MODEL: Model = {
   description:
     'Cada kit junta uma peça e uma caixa; o armazém só guarda 5 caixas e devolve as restantes. Os kits montados esperam pelo camião, que chega a cada 15 min e leva tudo o que lá estiver (até 20). No destino, o lote é desfeito.',
   timeUnit: 'min',
-  parameters: { IntervaloCamiao: { default: 15, min: 5, max: 30, description: 'Tempo entre camiões.' } },
+  parameters: { IntervaloCamiao: { default: 15, description: 'Tempo entre camiões.' } },
   resources: { Montador: { capacity: 1 } },
+  study: defaultStudy([{ param: 'IntervaloCamiao', min: 5, max: 30 }]),
   objects: [
     { id: 'Pecas', type: 'Criar', properties: { TipoEntidade: 'Peca', Intervalo: 'EXPO(1)' }, position: { x: 0, y: -40 } },
     { id: 'Caixas', type: 'Criar', properties: { TipoEntidade: 'Caixa', Intervalo: 'EXPO(0.7)' }, position: { x: -190, y: 110 } },

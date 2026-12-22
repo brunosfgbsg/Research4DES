@@ -5,6 +5,7 @@
 import {
   BASE_LIBRARY,
   copyType,
+  defaultStudy,
   hasInput,
   isSubBoundary,
   newSubFlow,
@@ -391,6 +392,15 @@ export function renameParameter(model: Model, name: string, newName: string): st
   replaceParamRefs(model.objectTypes, name, newName);
   replaceParamRefs(model.resources, name, newName);
   renameInExpressions(model, name, newName);
+  const s = model.study;
+  if (s) {
+    for (const f of s.factors) if (f.param === name) f.param = newName;
+    for (const t of s.objective.terms) if (t.kind === 'param' && t.name === name) t.name = newName;
+    if (s.ranges?.[name]) {
+      s.ranges[newName] = s.ranges[name];
+      delete s.ranges[name];
+    }
+  }
   return null;
 }
 
@@ -402,6 +412,10 @@ export function removeParameter(model: Model, name: string): void {
   replaceParamRefs(model.objects, name, def.default);
   replaceParamRefs(model.objectTypes, name, def.default);
   replaceParamRefs(model.resources, name, def.default);
+  if (model.study) {
+    model.study.factors = model.study.factors.filter((f) => f.param !== name);
+    delete model.study.ranges?.[name];
+  }
 }
 
 /** Lista os objetos, recursos, variáveis e atributos que usam um parâmetro (como referência ou numa expressão). */
@@ -447,7 +461,29 @@ export function parseModel(text: string): Model {
   if (!m || m.format !== MODEL_FORMAT) throw new Error('O ficheiro não é um modelo Research4DES.');
   if (!Array.isArray(m.objects) || !Array.isArray(m.links)) throw new Error('O modelo não tem objetos ou ligações.');
   if (m.formatVersion > MODEL_FORMAT_VERSION) throw new Error('O modelo foi gravado numa versão mais recente da app.');
-  return m;
+  return moveParameterLimits(m);
+}
+
+/**
+ * Até à v0.3.5 o mínimo e o máximo ficavam nos parâmetros do modelo; agora são da Decisão autónoma.
+ * Sem estudo gravado, os parâmetros com os dois limites ficam escolhidos para variar, como antes.
+ */
+export function moveParameterLimits(model: Model): Model {
+  const old = Object.entries((model.parameters ?? {}) as Record<string, ParameterDef & { min?: number; max?: number }>).filter(
+    ([, p]) => p.min !== undefined || p.max !== undefined,
+  );
+  if (!old.length) return model;
+  const isNew = !model.study;
+  const study = (model.study ??= defaultStudy());
+  for (const [param, p] of old) {
+    const { min, max } = p;
+    delete p.min;
+    delete p.max;
+    if (study.factors.some((f) => f.param === param)) continue;
+    if (isNew && min !== undefined && max !== undefined && min < max) study.factors.push({ param, min, max, integer: p.integer || undefined });
+    else (study.ranges ??= {})[param] = { min, max };
+  }
+  return model;
 }
 
 

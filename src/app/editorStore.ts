@@ -2,7 +2,7 @@
  * Estado do editor: modelo atual, seleção, desfazer/refazer e gravação automática.
  */
 import { BANK_MODEL, type Model } from '../engine';
-import { parseModel } from './modelOps';
+import { moveParameterLimits, parseModel } from './modelOps';
 
 export type Selection = { kind: 'object'; id: string } | { kind: 'objects'; ids: string[] } | { kind: 'link'; index: number } | null;
 
@@ -164,7 +164,7 @@ export class EditorStore {
   /** Substitui o modelo (novo, aberto de ficheiro, exemplo). Pode ser desfeito. */
   load(model: Model): void {
     this.checkpoint();
-    this.model = clone(model);
+    this.model = moveParameterLimits(clone(model));
     this.scopePath = [];
     this.selection = null;
     this.changed();

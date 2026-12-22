@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { modelFingerprint, studyFlow, type FlowInput } from '../src/app/studyFlow';
-import { EXAMPLE_MODELS, defaultStudy } from '../src/engine';
+import { EXAMPLE_MODELS } from '../src/engine';
 
 const base: FlowInput = {
   problemErrors: false, hasDesign: false, hasSim: false, hasSeq: false, hasSel: false,
@@ -40,8 +40,8 @@ describe('procedimento guiado da Decisão autónoma', () => {
     expect(at({ hasDesign: true, hasSim: true, hasSeq: true })).toMatchObject({ next: null, noFeasible: true, finished: false });
   });
   it('a impressão digital ignora posições e os parâmetros variados, mas não o resto', () => {
-    const m = structuredClone(EXAMPLE_MODELS.find((x) => defaultStudy(x).factors.length)!);
-    const s = defaultStudy(m);
+    const m = structuredClone(EXAMPLE_MODELS.find((x) => x.study?.factors.length)!);
+    const s = m.study!;
     const f = modelFingerprint(m, s);
     m.objects[0].position = { x: 999, y: 999 };
     m.parameters![s.factors[0].param].default += 1;

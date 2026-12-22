@@ -291,7 +291,6 @@ const D: Record<string, string> = {
   'Acrescentar atributo': 'Add attribute',
   'Acrescentar parâmetro': 'Add parameter',
   'Os valores têm de ser números.': 'Values must be numbers.',
-  'O mínimo não pode ser maior do que o máximo.': 'The minimum cannot be greater than the maximum.',
   'Usado em:': 'Used in:',
   'Não está a ser usado.': 'Not in use.',
   'Indique o valor inicial.': 'Enter the initial value.',
