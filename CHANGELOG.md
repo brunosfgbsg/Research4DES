@@ -3,6 +3,15 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.3.3 · 2026-12-22
+
+- Painel Modelo: o valor inicial das variáveis e dos atributos pode ser uma função, escrita no campo ou com o construtor ƒx (ex.: `UNIF(1, 5)`, `NumeroCaixas * 2`). A da variável é calculada uma vez, no início de cada réplica; a do atributo é calculada para cada entidade, quando é criada.
+- As funções podem usar parâmetros, variáveis e capacidades, e as dos atributos também outros atributos, o tempo e o estado das filas. A ordem de cálculo é automática. A app avisa quando há um nome desconhecido, quando uma variável usa um atributo ou quando os valores dependem uns dos outros em círculo.
+- Cada função aleatória tem o seu próprio stream de números aleatórios. Os resultados dos modelos existentes não mudam.
+- Construtor de expressões: a secção Valores está separada em **Modelo** (TNOW e parâmetros), **Variáveis** e **Atributos**.
+- Mudar o nome de um parâmetro, variável ou atributo atualiza também as expressões que o usam, incluindo capacidades e valores iniciais, e "Usado em" passa a contar com elas.
+- Experiências: os cenários aceitam uma função no valor inicial de uma variável.
+
 ## v0.3.2 · 2026-12-22
 
 - "Otimização" passa a chamar-se **Decisão autónoma** (botão da barra, janela e ajuda).

@@ -19,9 +19,10 @@ import {
   uniqueParamName,
   type DataKind,
 } from '../../app/modelOps';
-import { checkExpression } from '../../engine';
+import { BASE_LIBRARY, checkExpression, checkInitialValue } from '../../engine';
 import type { ParameterDef } from '../../engine';
 import { esc } from '../util';
+import { exprInput } from './exprInput';
 import { nameBase } from '../../app/names';
 
 const DATA: { kind: DataKind; title: string; help: string; empty: string; add: string; base: string; valueLabel: string }[] = [
@@ -37,7 +38,7 @@ const DATA: { kind: DataKind; title: string; help: string; empty: string; add: s
   {
     kind: 'variables',
     title: 'Variáveis globais',
-    help: 'Valores do sistema que os blocos Atribuir podem mudar e as expressões podem ler.',
+    help: 'Valores do sistema que os blocos Atribuir podem mudar e as expressões podem ler. O valor inicial pode ser um número ou uma função (ƒx), calculada no início de cada réplica.',
     empty: 'Ainda não há variáveis.',
     add: 'Acrescentar variável',
     base: 'Variavel',
@@ -46,7 +47,7 @@ const DATA: { kind: DataKind; title: string; help: string; empty: string; add: s
   {
     kind: 'attributes',
     title: 'Atributos das entidades',
-    help: 'Cada entidade tem o seu valor. Aqui define-se o valor inicial; o bloco Atribuir muda-o.',
+    help: 'Cada entidade tem o seu valor. O valor inicial pode ser um número ou uma função (ƒx), calculada quando cada entidade é criada; o bloco Atribuir muda-o.',
     empty: 'Ainda não há atributos declarados (o Atribuir também os cria).',
     add: 'Acrescentar atributo',
     base: 'Atributo',
@@ -61,7 +62,7 @@ export function createParametersPanel(store: EditorStore, onMessage: (msg: strin
 
   function render(): void {
     const params = store.model.parameters ?? {};
-    const key = JSON.stringify([params, store.model.resources, store.model.variables, store.model.attributes, store.model.objects.map((o) => o.properties)]);
+    const key = JSON.stringify([params, store.model.resources, store.model.variables, store.model.attributes, store.model.objects.map((o) => [o.id, o.properties])]);
     if (key === lastKey) return;
     lastKey = key;
     const entries = Object.entries(params);
@@ -124,9 +125,9 @@ export function createParametersPanel(store: EditorStore, onMessage: (msg: strin
           .map(([name, v]) => {
             const val = d.kind === 'resources' ? formatExpression((v as { capacity: unknown }).capacity) : String(v);
             const used = dataUsage(store.model, name);
-            return `<div class="data-row" data-name="${esc(name)}">
+            return `<div class="data-row${d.kind === 'resources' ? '' : ' with-fx'}" data-name="${esc(name)}">
               <input data-f="name" value="${esc(name)}" aria-label="Nome">
-              <input data-f="value" value="${esc(val)}" aria-label="${d.valueLabel}" title="${d.valueLabel}" inputmode="decimal">
+              ${d.kind === 'resources' ? `<input data-f="value" value="${esc(val)}" aria-label="${d.valueLabel}" title="${d.valueLabel}" inputmode="decimal">` : '<span data-fx></span>'}
               <button type="button" class="icon-btn small" data-del title="Apagar">✕</button>
               <span class="muted small data-used">${used.length ? `Usado em: ${used.map(esc).join(', ')}` : 'Não está a ser usado.'}</span>
             </div>`;
@@ -149,14 +150,11 @@ export function createParametersPanel(store: EditorStore, onMessage: (msg: strin
         const name = row.dataset.name!;
         const get = (f: string) => row.querySelector<HTMLInputElement>(`[data-f="${f}"]`)!;
         get('name').addEventListener('change', () => fail(store.edit((m) => renameData(m, kind, name, get('name').value.trim()))));
-        get('value').addEventListener('change', () =>
+        if (kind !== 'resources') bindInitialValue(row, kind, name);
+        else get('value').addEventListener('change', () =>
           fail(
             store.edit((m) => {
               const v = parseExpression(get('value').value);
-              if (kind !== 'resources') {
-                if (typeof v !== 'number') return 'O valor inicial tem de ser um número.';
-                return void setData(m, kind, name, v);
-              }
               if (v === null) return 'Indique a capacidade.';
               if (typeof v === 'string') {
                 const e = checkExpression(m, v);
@@ -169,6 +167,26 @@ export function createParametersPanel(store: EditorStore, onMessage: (msg: strin
         row.querySelector('[data-del]')!.addEventListener('click', () => store.edit((m) => removeData(m, kind, name)));
       });
     });
+  }
+
+  /** Valor inicial de uma variável ou atributo: número ou função, com o construtor ƒx. */
+  function bindInitialValue(row: HTMLElement, kind: 'variables' | 'attributes', name: string): void {
+    const field = exprInput(
+      store.model,
+      store.model[kind]?.[name],
+      (v) => {
+        if (typeof v !== 'number' && typeof v !== 'string') return fail('Indique o valor inicial.');
+        fail(store.edit((m) => setData(m, kind, name, v)));
+      },
+      (msg) => onMessage(msg, true),
+      {
+        title: 'Valor inicial: número ou função, ex.: UNIF(1, 5)',
+        check: (src) => checkInitialValue(store.model, BASE_LIBRARY, kind, name, src),
+        attributes: kind === 'attributes',
+      },
+    );
+    field.querySelector('input')!.setAttribute('aria-label', 'Valor inicial');
+    row.querySelector('[data-fx]')!.replaceWith(field);
   }
 
   function fail(err: string | null): void {

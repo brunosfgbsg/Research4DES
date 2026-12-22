@@ -331,11 +331,17 @@ input.is-param { color: var(--accent); font-weight: 600; }
   border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); }
 .fx-err { color: var(--error); min-height: 1.2em; margin: 0; }
 .fx-groups details summary { cursor: pointer; font-size: 13px; font-weight: 600; color: var(--muted); margin: 4px 0; }
+.fx-sub { margin: 0 0 6px 10px; }
+.fx-sub h4 { margin: 4px 0; font-size: 12px; font-weight: 600; color: var(--muted); }
+.fx-sub p { margin: 0; }
 .fx-items { display: flex; flex-wrap: wrap; gap: 4px; }
 .fx-items button { border: 1px solid var(--border); background: var(--bg); color: var(--text); border-radius: 6px; padding: 2px 8px; font-size: 12.5px; cursor: pointer; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .fx-items button:hover { border-color: var(--accent); color: var(--accent); }
 .data-list { display: grid; gap: 8px; margin-bottom: 8px; }
 .data-row { display: grid; grid-template-columns: 1fr 90px auto; gap: 6px; align-items: center; }
+/* valor inicial por função: ocupa uma linha inteira, por baixo do nome */
+.data-row.with-fx { grid-template-columns: minmax(0, 1fr) auto; }
+.data-row.with-fx .expr-input { grid-column: 1 / -1; grid-row: 2; }
 .data-row input { min-width: 0; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-size: 13.5px; }
 .data-used { grid-column: 1 / -1; margin-top: -4px; }
 .params-panel h3 { margin-top: 18px; }

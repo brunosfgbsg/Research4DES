@@ -50,7 +50,7 @@ export function openHelp(): void {
           <li>Para selecionar vários blocos: Shift + clique, Shift + arrastar na tela, ou o botão <strong>⬚ Selecionar</strong> (no iPad e no iPhone). Depois pode alinhá-los, movê-los juntos, apagá-los ou duplicá-los (⌘D).</li>
           <li>Ligue os blocos puxando do círculo de saída para o bloco seguinte. Cada saída tem uma só ligação; o <strong>Decidir</strong> tem uma saída por ramo e o Senão. Largar um bloco ainda sem ligações em cima de uma ligação insere-o no meio.</li>
           <li>Escolha um bloco para editar as propriedades. Os campos aceitam números e expressões; o botão <strong>ƒx</strong> ajuda a escrevê-las.</li>
-          <li>No separador <strong>Modelo</strong> ficam o nome do modelo, os parâmetros, recursos, variáveis globais e atributos.</li>
+          <li>No separador <strong>Modelo</strong> ficam o nome do modelo, os parâmetros, recursos, variáveis globais e atributos. ${tr('O valor inicial de uma variável ou de um atributo pode ser um número ou uma função: a da variável é calculada no início de cada réplica, a do atributo quando cada entidade é criada.', 'The initial value of a variable or attribute can be a number or a function: a variable is computed at the start of each replication, an attribute when each entity is created.')}</li>
           <li><strong>Verificar fluxo</strong> aponta os erros e mostra o percurso das primeiras entidades. Depois, <strong>▶ Correr</strong> faz as réplicas.</li>
         </ol>
         <p>Atalhos: ⌘/Ctrl+Z desfazer, ⇧⌘Z refazer, ⌘C/⌘V copiar e colar, ⌘D duplicar, Delete apagar.</p>

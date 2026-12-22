@@ -17,13 +17,16 @@ import { compile, type ExprContext, type Value } from './expressions';
 import { DEFAULT_PICTURE, PICTURE_ATTRIBUTE, pictureFor } from './pictures';
 import { BASE_LIBRARY } from './library';
 import {
+  attributeOrder,
   instanceProps,
   resolveType,
+  startOrder,
   typeMap,
   validateModel,
   type Assignment,
   assignmentKind,
   type Branch,
+  type InitialValue,
   type Link,
   type Model,
   type ObjectTypeDef,
@@ -202,6 +205,11 @@ export class Simulation {
   private currentObj: ObjRuntime | null = null;
   /** Fonte de aleatoriedade em uso (nome da propriedade, "Decidir", "Ligacoes"…). */
   private currentSource = '';
+  /** Fonte de aleatoriedade de um valor do modelo que não pertence a nenhum objeto (variáveis). */
+  private modelSource = '';
+  /** Atributos declarados: os que são números e os que são calculados, pela ordem de cálculo. */
+  private fixedAttributes: Record<string, Value> = {};
+  private computedAttributes: string[] = [];
   private seedBase: number[] = [];
   private rep = 0;
   private streams = new Map<string, RandomStream>();
@@ -245,12 +253,14 @@ export class Simulation {
       if (!(name in this.params)) throw new Error(`Parâmetro desconhecido: ${name}`);
       this.params[name] = value;
     }
-    this.vars = { ...(model.variables ?? {}) };
 
     this.ctx = {
       now: () => this.now,
       rng: () => {
-        if (!this.currentObj) throw new Error('Número aleatório fora de um objeto');
+        if (!this.currentObj) {
+          if (this.modelSource) return this.streamFor('Modelo', this.modelSource);
+          throw new Error('Número aleatório fora de um objeto');
+        }
         return this.stream(this.currentObj, this.currentSource);
       },
       name: (id) => this.lookup(id),
@@ -274,19 +284,52 @@ export class Simulation {
     });
     this.wip = new TimeWeighted();
     // Recursos globais
-    for (const [name, r] of Object.entries(model.resources ?? {})) {
+    for (const name of Object.keys(model.resources ?? {})) {
       const res: ResRt = { name, capacity: Infinity, busy: 0, busyTW: new TimeWeighted(), queues: new Set() };
       this.resources.set(name, res);
-      res.capacity = this.evalNum(r.capacity, null, null);
     }
     // Recursos próprios dos objetos com capacidade
     for (const o of this.objects.values()) {
       if (o.type.capacityProperty in o.type.properties) {
-        const cap = this.evalNum({ prop: o.type.capacityProperty }, o, null);
-        const r: ResRt = { name: o.id, capacity: cap, busy: 0, busyTW: new TimeWeighted(), queues: new Set(), owner: o };
+        const r: ResRt = { name: o.id, capacity: Infinity, busy: 0, busyTW: new TimeWeighted(), queues: new Set(), owner: o };
         o.ownResource = r;
         if (!this.resources.has(o.id)) this.resources.set(o.id, r);
       }
+    }
+    // Valores iniciais das variáveis e capacidades, cada um depois daqueles de que depende
+    for (const { kind, name } of startOrder(model, library).order) {
+      if (kind === 'variable') this.vars[name] = this.initialVariable(name, model.variables![name]);
+      else if (kind === 'resource') this.resources.get(name)!.capacity = this.evalNum(model.resources![name].capacity, null, null);
+      else {
+        const o = this.objects.get(name)!;
+        o.ownResource!.capacity = this.evalNum({ prop: o.type.capacityProperty }, o, null);
+      }
+    }
+    for (const name of attributeOrder(model).order) {
+      const v = model.attributes![name];
+      if (typeof v === 'number') this.fixedAttributes[name] = v;
+      else this.computedAttributes.push(name);
+    }
+  }
+
+  /** Valor inicial de uma variável. Se for aleatório, usa um stream próprio dessa variável. */
+  private initialVariable(name: string, value: InitialValue): Value {
+    this.modelSource = `Variavel_${name}`;
+    try {
+      return this.evalValue(value, null, null);
+    } finally {
+      this.modelSource = '';
+    }
+  }
+
+  /** Valor inicial de um atributo. Se for aleatório, usa um stream próprio desse atributo no objeto que o calcula. */
+  private initialAttribute(name: string, obj: ObjRuntime | null, entity: Entity | null): Value {
+    const prev = this.currentSource;
+    this.currentSource = `Atributo_${name}`;
+    try {
+      return this.evalValue(this.model.attributes![name], obj, entity);
+    } finally {
+      this.currentSource = prev;
     }
   }
 
@@ -568,7 +611,7 @@ export class Simulation {
     }
     if (id in this.vars) return this.vars[id];
     if (id in this.params) return this.params[id];
-    if (this.model.attributes && id in this.model.attributes) return this.model.attributes[id];
+    if (this.model.attributes && id in this.model.attributes) return this.initialAttribute(id, this.currentObj, null);
     if (id === 'createTime' || id === 'entityType') throw new Error(`${id} só existe quando há uma entidade`);
     // atributo ainda não atribuído a esta entidade
     if (e) return 0;
@@ -917,7 +960,8 @@ export class Simulation {
         }
         case 'create': {
           const type = this.text(step.entityType, obj) || DEFAULT_ENTITY_TYPE;
-          const entity: Entity = { id: this.nextEntityId++, createdAt: this.now, type, states: { [PICTURE_ATTRIBUTE]: DEFAULT_PICTURE, ...(this.model.attributes ?? {}) } };
+          const entity: Entity = { id: this.nextEntityId++, createdAt: this.now, type, states: { [PICTURE_ATTRIBUTE]: DEFAULT_PICTURE, ...this.fixedAttributes } };
+          for (const name of this.computedAttributes) entity.states[name] = this.initialAttribute(name, obj, entity);
           obj.st.created++;
           this.wip.add(1, this.now);
           const ts = this.typeStat(type);
@@ -1146,8 +1190,9 @@ export class Simulation {
   }
 
   private attrOf(ent: Entity | null, name: string): Value {
-    const v = ent?.states[name] ?? this.model.attributes?.[name];
-    return v === undefined ? 0 : v;
+    const v = ent?.states[name];
+    if (v !== undefined) return v;
+    return this.model.attributes && name in this.model.attributes ? this.initialAttribute(name, this.currentObj, ent) : 0;
   }
 
   private pickLink(obj: ObjRuntime, port: string): Link {

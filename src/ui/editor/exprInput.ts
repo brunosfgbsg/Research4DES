@@ -20,6 +20,10 @@ export interface ExprInputOptions {
   placeholder?: string;
   /** Texto de ajuda do campo. */
   title?: string;
+  /** Verificação própria do campo (por omissão, checkExpression). */
+  check?: (src: string) => string | null;
+  /** Falso onde não há entidade: o construtor não mostra os atributos. */
+  attributes?: boolean;
 }
 
 const ARG_HINT: Record<string, string> = {
@@ -49,10 +53,11 @@ export function exprInput(
   fx.title = 'Construtor de expressões';
   wrap.append(inp, fx);
 
+  const check = opts.check ?? ((src: string) => checkExpression(model, src));
   const commit = () => {
     const v = parseExpression(inp.value);
     if (typeof v === 'string') {
-      const err = checkExpression(model, v);
+      const err = check(v);
       inp.classList.toggle('invalid', !!err);
       if (err) {
         onError(err);
@@ -62,11 +67,17 @@ export function exprInput(
     onSet(v);
   };
   inp.addEventListener('change', commit);
-  fx.addEventListener('click', () => openBuilder(model, inp, () => commit()));
+  fx.addEventListener('click', () => openBuilder(model, inp, () => commit(), check, opts.attributes ?? true));
   return wrap;
 }
 
-function openBuilder(model: Model, inp: HTMLInputElement, done: () => void): void {
+function openBuilder(
+  model: Model,
+  inp: HTMLInputElement,
+  done: () => void,
+  checkSrc: (src: string) => string | null,
+  withAttributes: boolean,
+): void {
   document.querySelector('.fx-pop')?.remove();
   const known = knownNames(model);
   const pop = document.createElement('div');
@@ -91,12 +102,23 @@ function openBuilder(model: Model, inp: HTMLInputElement, done: () => void): voi
       return !!t && t.capacityProperty in t.properties;
     }).map((o) => o.id),
   ].filter((r) => known.resources.has(r));
-  const group = (title: string, items: { ins: string; label: string; help?: string }[]) =>
-    items.length
-      ? `<details open><summary>${esc(title)}</summary><div class="fx-items">${items
-          .map((i) => `<button type="button" data-ins="${esc(i.ins)}" title="${esc(i.help ?? '')}">${esc(i.label)}</button>`)
-          .join('')}</div></details>`
-      : '';
+  type Item = { ins: string; label: string; help?: string };
+  const buttons = (items: Item[]) =>
+    `<div class="fx-items">${items
+      .map((i) => `<button type="button" data-ins="${esc(i.ins)}" title="${esc(i.help ?? '')}">${esc(i.label)}</button>`)
+      .join('')}</div>`;
+  const group = (title: string, items: Item[]) => (items.length ? `<details open><summary>${esc(title)}</summary>${buttons(items)}</details>` : '');
+  // Valores: do modelo (tempo e parâmetros), variáveis globais e atributos da entidade
+  const named = (names: Iterable<string>, help: string): Item[] => [...names].map((n) => ({ ins: n, label: n, help }));
+  const params = Object.keys(model.parameters ?? {});
+  const attributes = [...known.values].filter((n) => !params.includes(n) && !known.variables.has(n));
+  const subgroup = (title: string, items: Item[], empty = '') =>
+    `<div class="fx-sub"><h4>${esc(title)}</h4>${items.length ? buttons(items) : `<p class="muted small">${esc(empty)}</p>`}</div>`;
+  const values = `<details open><summary>Valores</summary>
+    ${subgroup('Modelo', [{ ins: 'TNOW', label: 'TNOW', help: 'Tempo atual da simulação' }, ...named(params, 'Parâmetro')])}
+    ${subgroup('Variáveis', named(known.variables, 'Variável global'), 'Ainda não há variáveis.')}
+    ${withAttributes ? subgroup('Atributos', named(attributes, 'Atributo da entidade')) : ''}
+  </details>`;
   const fn = (f: string, arg: string) => ({ ins: `${f}${arg}`, label: f, help: FUNCTION_HELP[f] });
   pop.innerHTML = `
     <div class="fx-head"><strong>Construtor de expressões</strong><button type="button" class="icon-btn small" data-close>✕</button></div>
@@ -107,10 +129,7 @@ function openBuilder(model: Model, inp: HTMLInputElement, done: () => void): voi
       ${group('Aleatórias', RANDOM_FUNCS.map((f) => fn(f, ARG_HINT[f] ?? '()')))}
       ${group('Filas', QUEUE_FUNCS.flatMap((f) => queues.slice(0, 1).map((q) => fn(f, `(${q})`))).concat(queues.map((q) => ({ ins: q, label: q, help: 'Fila' }))))}
       ${group('Recursos', RESOURCE_FUNCS.flatMap((f) => resources.slice(0, 1).map((r) => fn(f, `(${r})`))).concat(resources.map((r) => ({ ins: r, label: r, help: 'Recurso' }))))}
-      ${group('Valores', [
-        { ins: 'TNOW', label: 'TNOW', help: 'Tempo atual da simulação' },
-        ...[...known.values].map((n) => ({ ins: n, label: n, help: n in (model.parameters ?? {}) ? 'Parâmetro' : n in (model.variables ?? {}) ? 'Variável global' : 'Atributo da entidade' })),
-      ])}
+      ${values}
       ${group('Matemática e lógica', [
         ...MATH_FUNCS.map((f) => fn(f, ARG_HINT[f] ?? '()')),
         ...['+', '-', '*', '/', '^', '==', '<>', '<', '<=', '>', '>=', 'and', 'or', 'not'].map((o) => ({ ins: ` ${o} `, label: o })),
@@ -122,7 +141,7 @@ function openBuilder(model: Model, inp: HTMLInputElement, done: () => void): voi
   const err = pop.querySelector<HTMLElement>('.fx-err')!;
   const check = () => {
     const v = parseExpression(ta.value);
-    const e = typeof v === 'string' ? checkExpression(model, v) : null;
+    const e = typeof v === 'string' ? checkSrc(v) : null;
     err.textContent = e ?? '';
     return !e;
   };

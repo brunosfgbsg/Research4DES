@@ -272,14 +272,17 @@ export interface Model {
   experiment?: import('./tradExperiment').TradExperiment;
   /** Recursos globais (usados pelos blocos Processo, Ocupar e Libertar). */
   resources?: Record<string, { capacity: ValueExpr; description?: string }>;
-  /** Variáveis globais e o seu valor inicial. */
-  variables?: Record<string, number>;
-  /** Atributos declarados das entidades e o seu valor inicial. */
-  attributes?: Record<string, number>;
+  /** Variáveis globais e o seu valor inicial; uma expressão é calculada no início de cada réplica. */
+  variables?: Record<string, InitialValue>;
+  /** Atributos declarados das entidades e o seu valor inicial; uma expressão é calculada quando cada entidade é criada. */
+  attributes?: Record<string, InitialValue>;
   objectTypes?: ObjectTypeDef[];
   objects: ObjectInstance[];
   links: Link[];
 }
+
+/** Valor inicial de uma variável ou atributo: número ou expressão (ex.: "UNIF(1, 5)"). */
+export type InitialValue = number | string;
 
 /** Tipo já resolvido: com tudo o que herdou dos pais. */
 export interface ResolvedType {
@@ -443,6 +446,7 @@ export function validateModel(model: Model, library: ObjectTypeDef[]): string[] 
     }
   }
   for (const [name, r] of Object.entries(model.resources ?? {})) checkValue(r.capacity, `Recurso ${name}`, known, errors);
+  errors.push(...initialValueErrors(model, library).map((e) => e.message));
   // Parâmetros usados mas não declarados
   const declared = new Set(Object.keys(model.parameters ?? {}));
   const used = new Set<string>();
@@ -599,4 +603,136 @@ export function checkExpression(model: Model, src: string): string | null {
   const errors: string[] = [];
   checkValue(src, '', knownNames(model), errors);
   return errors.length ? errors[0].replace(/^: /, '') : null;
+}
+
+// ---------- valores iniciais das variáveis e atributos ----------
+
+/** Nomes, filas e recursos usados num valor (texto, ou expressões dentro de um valor em objeto). */
+function valueReferences(v: unknown): { names: string[]; resources: string[] } {
+  if (typeof v === 'string') {
+    try {
+      const r = references(v);
+      return { names: [...r.names], resources: [...r.resources] };
+    } catch {
+      return { names: [], resources: [] }; // mal escrita: já é reportada por checkValue
+    }
+  }
+  const out = { names: [] as string[], resources: [] as string[] };
+  if (v && typeof v === 'object')
+    for (const [k, x] of Object.entries(v)) {
+      if (['prop', 'param', 'state', 'entityState', 'var', 'dist'].includes(k)) continue;
+      const r = valueReferences(x);
+      out.names.push(...r.names);
+      out.resources.push(...r.resources);
+    }
+  return out;
+}
+
+/** Ordena os nós de modo a que cada um venha depois daqueles de que depende; indica o primeiro ciclo. */
+function dependencyOrder(deps: Map<string, string[]>): { order: string[]; cycle?: string[] } {
+  const order: string[] = [];
+  const done = new Set<string>();
+  const path: string[] = [];
+  let cycle: string[] | undefined;
+  const visit = (n: string): void => {
+    if (done.has(n)) return;
+    const at = path.indexOf(n);
+    if (at >= 0) {
+      cycle ??= [...path.slice(at), n];
+      return;
+    }
+    path.push(n);
+    for (const d of deps.get(n) ?? []) if (deps.has(d)) visit(d);
+    path.pop();
+    done.add(n);
+    order.push(n);
+  };
+  for (const n of deps.keys()) visit(n);
+  return { order, cycle };
+}
+
+/** O que se calcula no início da réplica: variáveis, capacidades dos recursos e capacidades próprias dos objetos. */
+export type StartItem = { kind: 'variable' | 'resource' | 'object'; name: string };
+
+/**
+ * Ordem de cálculo no início da réplica. As variáveis podem usar outras variáveis e capacidades (CR),
+ * e as capacidades podem usar variáveis. Espera o modelo já sem subprocessos.
+ */
+export function startOrder(model: Model, library: ObjectTypeDef[]): { order: StartItem[]; cycle?: string[] } {
+  const items = new Map<string, StartItem>();
+  const values = new Map<string, unknown>();
+  const add = (key: string, item: StartItem, value: unknown) => {
+    items.set(key, item);
+    values.set(key, value);
+  };
+  for (const [name, v] of Object.entries(model.variables ?? {})) add(`v:${name}`, { kind: 'variable', name }, v);
+  for (const [name, r] of Object.entries(model.resources ?? {})) add(`r:${name}`, { kind: 'resource', name }, r.capacity);
+  const types = typeMap(model, library);
+  for (const o of model.objects) {
+    let t: ResolvedType;
+    try {
+      t = resolveType(o.type, types);
+    } catch {
+      continue; // já reportado
+    }
+    if (!(t.capacityProperty in t.properties)) continue;
+    // um recurso global com o mesmo nome tem prioridade nas funções de recursos
+    const key = items.has(`r:${o.id}`) ? `o:${o.id}` : `r:${o.id}`;
+    add(key, { kind: 'object', name: o.id }, instanceProps(t, o)[t.capacityProperty]);
+  }
+  const deps = new Map<string, string[]>();
+  for (const [key, v] of values) {
+    const r = valueReferences(v);
+    deps.set(key, [...r.names.map((n) => `v:${n}`), ...r.resources.map((n) => `r:${n}`)]);
+  }
+  const { order, cycle } = dependencyOrder(deps);
+  return { order: order.map((k) => items.get(k)!), cycle: cycle?.map((k) => items.get(k)!.name) };
+}
+
+/** Ordem de cálculo dos atributos quando uma entidade é criada (um atributo pode usar outros). */
+export function attributeOrder(model: Model): { order: string[]; cycle?: string[] } {
+  return dependencyOrder(new Map(Object.entries(model.attributes ?? {}).map(([n, v]) => [n, valueReferences(v).names])));
+}
+
+interface InitialValueError {
+  /** Variáveis e atributos a que o problema diz respeito. */
+  names: string[];
+  message: string;
+}
+
+function initialValueErrors(model: Model, library: ObjectTypeDef[]): InitialValueError[] {
+  const out: InitialValueError[] = [];
+  const known = knownNames(model);
+  const check = (name: string, v: InitialValue, where: string): void => {
+    const errors: string[] = [];
+    if (typeof v !== 'number' && (typeof v !== 'string' || !v.trim())) errors.push(`${where}: indique o valor inicial`);
+    else checkValue(v, where, known, errors);
+    out.push(...errors.map((message) => ({ names: [name], message })));
+  };
+  for (const [name, v] of Object.entries(model.variables ?? {})) {
+    const where = `Variável ${name}`;
+    check(name, v, where);
+    for (const n of valueReferences(v).names)
+      if (known.values.has(n) && !known.variables.has(n) && !(n in (model.parameters ?? {})))
+        out.push({ names: [name], message: `${where}: o valor inicial não pode usar ${n}, que é de cada entidade` });
+  }
+  for (const [name, v] of Object.entries(model.attributes ?? {})) check(name, v, `Atributo ${name}`);
+  for (const cycle of [startOrder(model, library).cycle, attributeOrder(model).cycle])
+    if (cycle) out.push({ names: cycle, message: `Valores iniciais que dependem uns dos outros em círculo: ${cycle.join(' → ')}` });
+  return out;
+}
+
+/** Verifica o valor inicial de uma variável ou atributo antes de o guardar: primeira mensagem de erro, ou null. */
+export function checkInitialValue(
+  model: Model,
+  library: ObjectTypeDef[],
+  kind: 'variables' | 'attributes',
+  name: string,
+  value: InitialValue,
+): string | null {
+  const candidate: Model = { ...flattenModel(model), [kind]: { ...(model[kind] ?? {}), [name]: value } };
+  const prefix = `${kind === 'variables' ? 'Variável' : 'Atributo'} ${name}: `;
+  const err = initialValueErrors(candidate, library).find((e) => e.names.includes(name));
+  if (!err) return null;
+  return err.message.startsWith(prefix) ? err.message.slice(prefix.length) : err.message;
 }

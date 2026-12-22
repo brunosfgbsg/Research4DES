@@ -75,7 +75,7 @@ export function listParameters(model: Model): ExpParam[] {
     const v = valueText(r.capacity as PropValue);
     out.push({ key: `res:${n}`, group: 'res', element: n, label: 'capacidade', kind: typeof v === 'number' ? 'int' : 'expression', value: v });
   }
-  for (const [n, v] of Object.entries(model.variables ?? {})) out.push({ key: `var:${n}`, group: 'var', element: n, label: 'valor inicial', kind: 'number', value: v });
+  for (const [n, v] of Object.entries(model.variables ?? {})) out.push({ key: `var:${n}`, group: 'var', element: n, label: 'valor inicial', kind: typeof v === 'number' ? 'number' : 'expression', value: v });
   const types = new Map<string, ObjectTypeDef>([...BASE_LIBRARY, ...(model.objectTypes ?? [])].map((t) => [t.name, t]));
   for (const o of model.objects) {
     let t;
@@ -117,7 +117,7 @@ export function applyScenario(model: Model, sc: TradScenario): Model {
     const v = toExpr(raw);
     if (g === 'param' && m.parameters?.[a]) m.parameters[a] = { ...m.parameters[a], default: Number(v) };
     else if (g === 'res' && m.resources?.[a]) m.resources[a].capacity = typeof v === 'number' ? v : v in (m.parameters ?? {}) ? { param: v } : v;
-    else if (g === 'var' && m.variables && a in m.variables) m.variables[a] = Number(v);
+    else if (g === 'var' && m.variables && a in m.variables) m.variables[a] = v;
     else if (g === 'prop') {
       const o = m.objects.find((x) => x.id === a);
       if (o) o.properties = { ...(o.properties ?? {}), [b]: typeof v === 'string' && v in (m.parameters ?? {}) ? { param: v } : v };

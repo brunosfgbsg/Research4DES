@@ -298,7 +298,7 @@ function checkDataName(model: Model, name: string): string | null {
 /** Acrescenta ou altera um recurso, variável ou atributo. */
 export function setData(model: Model, kind: DataKind, name: string, value: number | ValueExpr): void {
   if (kind === 'resources') model.resources = { ...(model.resources ?? {}), [name]: { ...(model.resources?.[name] ?? {}), capacity: value as ValueExpr } };
-  else model[kind] = { ...(model[kind] ?? {}), [name]: Number(value) };
+  else model[kind] = { ...(model[kind] ?? {}), [name]: typeof value === 'string' ? value : Number(value) };
 }
 
 export function addData(model: Model, kind: DataKind, name: string, value: number | ValueExpr): string | null {
@@ -327,10 +327,16 @@ export function removeData(model: Model, kind: DataKind, name: string): void {
   if (!Object.keys(rec).length) delete model[kind];
 }
 
-/** Objetos que referem um nome (em expressões, recursos ou atribuições). */
+/** Objetos, recursos, variáveis e atributos que referem um nome (em expressões, recursos ou atribuições). */
 export function dataUsage(model: Model, name: string): string[] {
   const re = identRe(name);
-  return model.objects.filter((o) => strings(o.properties).some((s) => re.test(s))).map((o) => o.id);
+  const uses = (x: unknown) => strings(x).some((s) => re.test(s));
+  const data = [model.resources, model.variables, model.attributes].flatMap((rec) =>
+    Object.entries(rec ?? {})
+      .filter(([n, v]) => n !== name && uses(typeof v === 'object' ? v.capacity : v))
+      .map(([n]) => n),
+  );
+  return [...model.objects.filter((o) => uses(o.properties)).map((o) => o.id), ...data];
 }
 
 function identRe(name: string): RegExp {
@@ -345,7 +351,7 @@ function strings(x: unknown, out: string[] = []): string[] {
   return out;
 }
 
-/** Substitui um identificador nos textos das propriedades e dos tipos, fora das 'cadeias'. */
+/** Substitui um identificador nas propriedades dos objetos, capacidades e valores iniciais, fora das 'cadeias'. */
 export function renameInExpressions(model: Model, name: string, newName: string): void {
   const re = new RegExp(identRe(name).source, 'gu');
   const fix = (s: string) =>
@@ -364,6 +370,9 @@ export function renameInExpressions(model: Model, name: string, newName: string)
     return x;
   };
   for (const o of model.objects) if (o.properties) o.properties = walk(o.properties) as typeof o.properties;
+  for (const r of Object.values(model.resources ?? {})) if (typeof r.capacity === 'string') r.capacity = fix(r.capacity);
+  for (const rec of [model.variables, model.attributes])
+    for (const [k, v] of Object.entries(rec ?? {})) if (typeof v === 'string') rec![k] = fix(v);
 }
 
 export function setParameter(model: Model, name: string, def: ParameterDef): void {
@@ -380,6 +389,8 @@ export function renameParameter(model: Model, name: string, newName: string): st
   model.parameters = rebuilt;
   replaceParamRefs(model.objects, name, newName);
   replaceParamRefs(model.objectTypes, name, newName);
+  replaceParamRefs(model.resources, name, newName);
+  renameInExpressions(model, name, newName);
   return null;
 }
 
@@ -390,11 +401,19 @@ export function removeParameter(model: Model, name: string): void {
   delete model.parameters[name];
   replaceParamRefs(model.objects, name, def.default);
   replaceParamRefs(model.objectTypes, name, def.default);
+  replaceParamRefs(model.resources, name, def.default);
 }
 
-/** Lista os objetos que usam um parâmetro. */
+/** Lista os objetos, recursos, variáveis e atributos que usam um parâmetro (como referência ou numa expressão). */
 export function parameterUsage(model: Model, name: string): string[] {
-  return model.objects.filter((o) => JSON.stringify(o.properties ?? {}).includes(`{"param":"${name}"}`)).map((o) => o.id);
+  const direct = (x: unknown) => (JSON.stringify(x) ?? '').includes(`{"param":"${name}"}`);
+  return [
+    ...new Set([
+      ...model.objects.filter((o) => direct(o.properties)).map((o) => o.id),
+      ...Object.entries(model.resources ?? {}).filter(([, r]) => direct(r.capacity)).map(([n]) => n),
+      ...dataUsage(model, name),
+    ]),
+  ];
 }
 
 function replaceParamRefs(x: unknown, name: string, replacement: string | number): void {
