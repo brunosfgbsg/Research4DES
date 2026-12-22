@@ -10,6 +10,9 @@ import { studentTQuantile, summarize, type Summary } from './statistics';
 
 export const BASE_ID = 'base';
 
+/** Semente usada quando a experiência não indica outra. */
+export const DEFAULT_EXPERIMENT_SEED = 12345;
+
 export type ParamKind = 'number' | 'int' | 'expression';
 export type ParamValue = number | string;
 
@@ -173,7 +176,7 @@ export interface TradConfig {
 
 export function experimentConfig(model: Model): TradConfig {
   const e = model.experiment;
-  return { replications: e?.replications ?? 10, length: e?.length ?? 10000, warmup: e?.warmup ?? 1000, seed: e?.seed ?? 1, confidence: e?.confidence ?? 0.95 };
+  return { replications: e?.replications ?? 10, length: e?.length ?? 10000, warmup: e?.warmup ?? 1000, seed: e?.seed ?? DEFAULT_EXPERIMENT_SEED, confidence: e?.confidence ?? 0.95 };
 }
 
 /**
@@ -315,6 +318,8 @@ export interface DecisionRow {
   firstShare: number;
   /** A pontuação não se distingue estatisticamente da do primeiro. */
   tied: boolean;
+  /** Vantagem do primeiro sobre este cenário, em pontos, réplica a réplica (ausente no primeiro). */
+  lead?: { mean: number; halfWidth: number };
 }
 
 export interface Decision {
@@ -400,23 +405,25 @@ export function decide(results: TradResults, criteria: Criterion[]): Decision {
   const rank = ranks(valid.map((s) => s.score));
   const order = valid.map((s, i) => ({ s, i })).sort((a, b) => b.s.score - a.s.score);
   const first = order[0].s;
-  const worse = new Set(
-    compareScenarios(first.reps, order.slice(1).map(({ s }) => ({ scenarioId: s.scenarioId, values: s.reps })), results.confidence, 'higher')
-      .filter((c) => c.verdict === 'worse')
-      .map((c) => c.scenarioId),
+  const vsFirst = new Map(
+    compareScenarios(first.reps, order.slice(1).map(({ s }) => ({ scenarioId: s.scenarioId, values: s.reps })), results.confidence, 'higher').map((c) => [c.scenarioId, c]),
   );
   return {
     noData,
-    ranking: order.map(({ s, i }) => ({
-      scenarioId: s.scenarioId,
-      name: s.name,
-      score: s.score,
-      notes: s.notes,
-      parts: s.notes.map((x, k) => x * criteria[k].weight),
-      rank: rank[i],
-      firstShare: counted ? (wins[i] / counted) * 100 : NaN,
-      tied: s !== first && !worse.has(s.scenarioId),
-    })),
+    ranking: order.map(({ s, i }) => {
+      const c = vsFirst.get(s.scenarioId);
+      return {
+        scenarioId: s.scenarioId,
+        name: s.name,
+        score: s.score,
+        notes: s.notes,
+        parts: s.notes.map((x, k) => x * criteria[k].weight),
+        rank: rank[i],
+        firstShare: counted ? (wins[i] / counted) * 100 : NaN,
+        tied: !!c && c.verdict !== 'worse',
+        ...(c ? { lead: { mean: -c.mean, halfWidth: c.halfWidth } } : {}),
+      };
+    }),
   };
 }
 

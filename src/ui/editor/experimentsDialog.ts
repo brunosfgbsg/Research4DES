@@ -31,10 +31,12 @@ import {
   weightsOk,
   worstJudgment,
   type Criterion,
+  type Decision,
   type ExpParam,
   type Indicator,
   type Model,
   type ResolvedIndicator,
+  type TradConfig,
   type TradExperiment,
   type TradResults,
   type TradScenario,
@@ -42,6 +44,7 @@ import {
 import { helpTitle } from '../helpPop';
 import { statLabel } from '../statLabels';
 import { esc } from '../util';
+import { decisionExplanation } from './decisionExplanation';
 import { openModal } from './dialogs';
 
 type Tab = 'params' | 'scen' | 'res' | 'charts' | 'cmp' | 'dec';
@@ -255,9 +258,9 @@ export function openExperiments(store: EditorStore): void {
               .join('')}
             <td class="sc-acts">
               <button type="button" class="icon-btn small" data-a="dup" title="${tr('Duplicar', 'Duplicate')}">⧉</button>
-              ${base ? '' : `<button type="button" class="icon-btn small" data-a="up" title="${tr('Subir', 'Move up')}" ${i <= 1 ? 'disabled' : ''}>↑</button>
+              <button type="button" class="icon-btn small" data-a="up" title="${tr('Subir', 'Move up')}" ${i === 0 ? 'disabled' : ''}>↑</button>
               <button type="button" class="icon-btn small" data-a="down" title="${tr('Descer', 'Move down')}" ${i >= n - 1 ? 'disabled' : ''}>↓</button>
-              <button type="button" class="icon-btn small" data-a="del" title="${tr('Apagar', 'Delete')}">✕</button>`}
+              ${base ? '' : `<button type="button" class="icon-btn small" data-a="del" title="${tr('Apagar', 'Delete')}">✕</button>`}
             </td></tr>`;
         })
         .join('')}</tbody></table></div>
@@ -312,7 +315,7 @@ export function openExperiments(store: EditorStore): void {
               const src = s[i];
               const values = src.id === BASE_ID ? Object.fromEntries(chosenParams().map((p) => [p.key, p.value])) : { ...src.values };
               s.splice(i + 1, 0, { id: newId(s), name: `${src.name} (${tr('cópia', 'copy')})`, values });
-            } else if (a === 'up' && i > 1) [s[i - 1], s[i]] = [s[i], s[i - 1]];
+            } else if (a === 'up' && i > 0) [s[i - 1], s[i]] = [s[i], s[i - 1]];
             else if (a === 'down' && i < s.length - 1) [s[i + 1], s[i]] = [s[i], s[i + 1]];
             else if (a === 'del') s.splice(i, 1);
             return { ...x, scenarios: s };
@@ -512,7 +515,8 @@ export function openExperiments(store: EditorStore): void {
 
   const refScenario = () => {
     const id = exp().referenceId;
-    return results!.scenarios.find((s) => s.scenarioId === id) ?? results!.scenarios[0];
+    const find = (x?: string) => results!.scenarios.find((s) => s.scenarioId === x);
+    return find(id) ?? find(BASE_ID) ?? results!.scenarios[0];
   };
 
   // ---------- 4. Evoluções gráficas ----------
@@ -711,7 +715,7 @@ export function openExperiments(store: EditorStore): void {
         ? `<p class="status error">${tr('Sem resultados para:', 'No results for:')} ${esc(orphans.map((c) => label(c.key)).join(', '))}. ${tr('O modelo mudou: retire estes indicadores ou simule de novo.', 'The model changed: remove these indicators or simulate again.')} <button type="button" class="link-btn" data-drop>${tr('Retirar', 'Remove')}</button></p>`
         : ''
     }
-    ${criteria.length ? `${limitsSection(criteria)}${weightsSection(criteria, byAhp)}<section class="exp-section" data-live="rank"></section>` : ''}`;
+    ${criteria.length ? `${limitsSection(criteria)}${weightsSection(criteria, byAhp)}<section class="exp-section" data-live="rank"></section><section class="exp-section" data-live="why"></section>` : ''}`;
     wireMethod();
     refreshDecision();
 
@@ -905,11 +909,16 @@ export function openExperiments(store: EditorStore): void {
       host.querySelector<HTMLButtonElement>('[data-rescale]')!.disabled = ok || sum <= 0;
     }
     const rankEl = host.querySelector<HTMLElement>('[data-live=rank]');
-    if (rankEl) rankEl.innerHTML = `<h4>${tr('4. Ranking', '4. Ranking')}</h4>${limitsOk && ok ? rankingHtml(R, criteria) : `<p class="muted">${limitsOk ? tr('O ranking aparece quando os pesos somarem 100%.', 'The ranking appears when the weights add up to 100%.') : tr('O ranking aparece quando os valores mau e bom estiverem corretos.', 'The ranking appears when the bad and good values are correct.')}</p>`}`;
+    const decision = limitsOk && ok ? decide(R, criteria) : null;
+    if (rankEl) rankEl.innerHTML = `<h4>${tr('4. Ranking', '4. Ranking')}</h4>${decision ? rankingHtml(R, criteria, decision) : `<p class="muted">${limitsOk ? tr('O ranking aparece quando os pesos somarem 100%.', 'The ranking appears when the weights add up to 100%.') : tr('O ranking aparece quando os valores mau e bom estiverem corretos.', 'The ranking appears when the bad and good values are correct.')}</p>`}`;
+    const whyEl = host.querySelector<HTMLElement>('[data-live=why]');
+    if (whyEl) whyEl.innerHTML = decision ? decisionExplanation({ results: R, criteria, decision, experiment: exp(), config: simulatedConfig(), label, fmt, dec: pct }) : '';
   }
 
-  function rankingHtml(R: TradResults, criteria: Criterion[]): string {
-    const { ranking, noData } = decide(R, criteria);
+  /** Configuração com que os resultados guardados foram simulados. */
+  const simulatedConfig = (): TradConfig | undefined => (saved ? (JSON.parse(saved.sig) as { experiment?: { c?: TradConfig } }).experiment?.c : undefined);
+
+  function rankingHtml(R: TradResults, criteria: Criterion[], { ranking, noData }: Decision): string {
     const missing = noData.length ? `<p class="status warn">${tr('Fora do ranking, por não terem valor em todos os indicadores:', 'Left out of the ranking, for not having a value in every indicator:')} ${esc(noData.map((s) => s.name).join(', '))}.</p>` : '';
     if (!ranking.length) return missing;
     const [first, ...others] = ranking;

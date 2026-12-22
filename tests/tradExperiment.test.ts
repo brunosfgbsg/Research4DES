@@ -6,7 +6,9 @@ import {
   CALLCENTER_MODEL,
   BANK_MODEL,
   decide,
+  DEFAULT_EXPERIMENT_SEED,
   emptyExperiment,
+  experimentConfig,
   listParameters,
   effectiveCriteria,
   limitsState,
@@ -63,6 +65,16 @@ describe('experiências tradicionais', () => {
     expect(r.scenarios[0].rows.some((x) => x.key === 'custom.i1')).toBe(true);
     const d = decide(r, [{ key, weight: 100, better: 'lower', bad: 100, good: 0 }]);
     expect(d.ranking[0].scenarioId).toBe('s5');
+  });
+
+  it('a posição da Base não muda os resultados e a semente por defeito não é 1', () => {
+    const m = withExp(CALLCENTER_MODEL);
+    expect(experimentConfig(m).seed).toBe(DEFAULT_EXPERIMENT_SEED);
+    expect(DEFAULT_EXPERIMENT_SEED).not.toBe(1);
+    const moved = withExp(CALLCENTER_MODEL);
+    moved.experiment!.scenarios.push(moved.experiment!.scenarios.shift()!);
+    const base = (x: Model) => runTradExperiment(x).scenarios.find((s) => s.scenarioId === BASE_ID)!.rows;
+    expect(base(moved)).toEqual(base(m));
   });
 
   it('nota entre os valores mau e bom', () => {
@@ -126,6 +138,13 @@ describe('decisão', () => {
     const noisy = { 'F.Tempo': [1.5, 2.8, 1.6, 2.4], 'S.Saidas': [60, 61, 59, 60] };
     const { ranking } = decide(fake({ A, B, N: noisy }), crit);
     expect(ranking.map((r) => [r.name, r.tied])).toEqual([['B', false], ['N', true], ['A', false]]);
+  });
+
+  it('dá a vantagem do primeiro sobre cada um dos outros', () => {
+    const { ranking } = decide(fake({ A, B }), crit);
+    expect(ranking[0].lead).toBeUndefined();
+    expect(ranking[1].lead!.mean).toBeGreaterThan(0);
+    expect(ranking[1].lead!.mean - ranking[1].lead!.halfWidth > 0).toBe(!ranking[1].tied);
   });
 
   it('deixa de fora os cenários sem dados e não ordena sem limites válidos', () => {

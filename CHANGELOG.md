@@ -3,6 +3,12 @@
 Formato das versões: vX.Y.Z. Sobe sempre o último número (0.0.1 … 0.0.9);
 depois do 9 passa a 0 e sobe o número à esquerda (0.0.9 → 0.1.0 … 0.9.9 → 1.0.0).
 
+## v0.3.9 · 2026-12-22
+
+- Experiências, Cenários: o cenário **Base** também pode subir e descer na lista, como os outros. Continua a ser a referência por omissão, esteja onde estiver.
+- Experiências: a **semente** por defeito passa de 1 para 12345. Só muda nas experiências em que não se escolheu outra; as que já tinham resultados com a semente 1 por defeito pedem nova simulação.
+- Experiências, Decisão: novo quadro no fim, **Como se chegou a esta decisão**, que explica passo a passo, com os números da experiência, o caminho desde a simulação até à recomendação: critérios, pesos, notas, pontuações, teste estatístico e decisão final.
+
 ## v0.3.8 · 2026-12-22
 
 - Construtor de expressões: em Filas e em Recursos, as **funções** ficam separadas dos nomes que existem no modelo (**Filas do modelo** e **Recursos do modelo**).
